@@ -6,7 +6,8 @@ class Service {
   final String title;
   final String description;
   final String icon;
-  final String? imageUrl; // New field
+  final String? imageUrl;
+  final String? bazaarSku; // New dynamic SKU field
   final bool isActive;
 
   // تنظیمات خاص هر خدمت
@@ -45,7 +46,8 @@ class Service {
     required this.title,
     required this.description,
     required this.icon,
-    this.imageUrl, // New param
+    this.imageUrl,
+    this.bazaarSku,
     required this.isActive,
     required this.requiresDocuments,
     required this.requiresNationalId,
@@ -75,7 +77,8 @@ class Service {
       title: json['title'],
       description: json['description'],
       icon: json['icon'] ?? 'description',
-      imageUrl: json['image_url'], // Map from json
+      imageUrl: json['image_url'],
+      bazaarSku: json['bazaar_sku'],
       isActive: json['is_active'] ?? true,
       requiresDocuments: json['requires_documents'] ?? false,
       requiresNationalId: json['requires_national_id'] ?? false,
@@ -109,7 +112,8 @@ class Service {
       'title': title,
       'description': description,
       'icon': icon,
-      'image_url': imageUrl, // To json
+      'image_url': imageUrl,
+      'bazaar_sku': bazaarSku,
       'is_active': isActive,
       'requires_documents': requiresDocuments,
       'requires_national_id': requiresNationalId,
@@ -139,6 +143,7 @@ class Service {
     String? description,
     String? icon,
     String? imageUrl,
+    String? bazaarSku,
     bool? isActive,
     bool? requiresDocuments,
     bool? requiresNationalId,
@@ -167,6 +172,7 @@ class Service {
       description: description ?? this.description,
       icon: icon ?? this.icon,
       imageUrl: imageUrl ?? this.imageUrl,
+      bazaarSku: bazaarSku ?? this.bazaarSku,
       isActive: isActive ?? this.isActive,
       requiresDocuments: requiresDocuments ?? this.requiresDocuments,
       requiresNationalId: requiresNationalId ?? this.requiresNationalId,
