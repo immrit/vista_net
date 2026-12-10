@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_theme.dart';
-import 'package:intl/intl.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../../features/auth/presentation/providers/auth_provider.dart';
 import '../../../../features/wallet/presentation/providers/wallet_provider.dart';
 import '../../../service_requests/presentation/providers/my_tickets_provider.dart';
@@ -44,6 +44,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     if (confirmed == true && mounted) {
       await ref.read(authProvider.notifier).signOut();
+      ref.invalidate(myTicketsProvider);
+      ref.invalidate(walletProvider);
     }
   }
 
@@ -68,10 +70,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             .length ??
         0;
 
-    final formattedBalance = NumberFormat(
-      '#,###',
-      'fa_IR',
-    ).format(walletState.balance);
+    final formattedBalance = PersianUtils.formatToman(
+      walletState.balance,
+      withSuffix: false,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
@@ -393,21 +395,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showEditProfileDialog() {
-    final user = ref.read(currentUserProvider);
-    final nameController = TextEditingController(text: user?['full_name']);
+    final authState = ref.read(authProvider);
+    final nameController = TextEditingController(text: authState.fullName ?? '');
+    final nationalIdController = TextEditingController(
+      text: authState.nationalId ?? '',
+    );
     bool isLoading = false;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => Container(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Container(
           padding: EdgeInsets.fromLTRB(
             24,
             24,
             24,
-            MediaQuery.of(context).viewInsets.bottom + 24,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
           ),
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -427,7 +432,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               TextField(
                 controller: nameController,
                 textAlign: TextAlign.right,
@@ -437,12 +442,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  focusedBorder: OutlineInputBorder(
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nationalIdController,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.right,
+                decoration: InputDecoration(
+                  labelText: 'کد ملی (۱۰ رقمی، اختیاری)',
+                  labelStyle: const TextStyle(fontFamily: 'Vazir'),
+                  border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: AppTheme.snappPrimary,
-                      width: 2,
-                    ),
                   ),
                 ),
               ),
@@ -451,30 +462,58 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onPressed: isLoading
                     ? null
                     : () async {
-                        if (nameController.text.trim().isEmpty) return;
+                        final name = nameController.text.trim();
+                        final nationalId = PersianUtils.toEnglishDigits(
+                          nationalIdController.text.trim(),
+                        );
+                        if (name.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('نام و نام خانوادگی الزامی است'),
+                            ),
+                          );
+                          return;
+                        }
+                        if (nationalId.isNotEmpty &&
+                            !RegExp(r'^\d{10}$').hasMatch(nationalId)) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('کد ملی باید ۱۰ رقم باشد'),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                          return;
+                        }
                         setModalState(() => isLoading = true);
                         try {
-                          await ref
+                          final ok = await ref
                               .read(authProvider.notifier)
                               .updateProfile(
-                                fullName: nameController.text.trim(),
+                                fullName: name,
+                                nationalId:
+                                    nationalId.isNotEmpty ? nationalId : null,
                               );
-                          if (context.mounted) Navigator.pop(context);
-                          if (context.mounted) {
+                          if (!mounted) return;
+                          if (ok) {
+                            if (ctx.mounted) Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('پروفایل با موفقیت بروز شد'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          } else {
+                            final err =
+                                ref.read(authProvider).error ?? 'خطا در ویرایش';
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(err),
+                                backgroundColor: Colors.red,
                               ),
                             );
                           }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text('خطا: $e')));
-                          }
                         } finally {
-                          if (context.mounted) {
+                          if (mounted) {
                             setModalState(() => isLoading = false);
                           }
                         }
@@ -737,7 +776,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
             Icon(
-              Icons.chevron_right_rounded,
+              Icons.chevron_left_rounded,
               color: Colors.grey.shade400,
               size: 20,
             ),

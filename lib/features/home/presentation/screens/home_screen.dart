@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../features/auth/presentation/providers/auth_provider.dart';
 import '../../../../features/wallet/presentation/providers/wallet_provider.dart';
@@ -7,12 +6,12 @@ import '../../../../config/app_theme.dart';
 import '../../../../services/service_api.dart';
 import '../../../../services/popular_services_api.dart';
 import '../../../../models/service_model.dart';
-import '../../../../models/ticket_model.dart'; // Add TicketModel
+import '../../../../models/ticket_model.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../../widgets/app_logo.dart';
 
 import '../../../service_requests/presentation/providers/my_tickets_provider.dart';
 import '../../../tickets/presentation/screens/ticket_chat_screen.dart';
-import 'package:shamsi_date/shamsi_date.dart';
 import '../../../../widgets/service_icon.dart';
 import '../../../services/presentation/providers/local_favorites_provider.dart';
 
@@ -32,6 +31,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<Service> _popularServices = [];
   List<Service> _allServices = []; // For filtering favorites
   bool _isLoadingServices = true;
+  String? _servicesError;
 
   @override
   void initState() {
@@ -41,6 +41,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _loadPopularServices() async {
     try {
+      setState(() => _servicesError = null);
       final popularServices = await _popularServicesApi.getPopularServices(
         limit: 8,
       );
@@ -58,7 +59,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoadingServices = false);
+      setState(() {
+        _isLoadingServices = false;
+        _servicesError = 'خطا در دریافت لیست خدمات';
+      });
     }
   }
 
@@ -139,10 +143,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 alignment: WrapAlignment.center,
                 children: [50000, 100000, 200000, 500000].map((amount) {
                   final isSelected = selectedAmount == amount;
-                  final formattedAmount = NumberFormat(
-                    '#,###',
-                    'fa_IR',
-                  ).format(amount);
+                  final formattedAmount = PersianUtils.formatToman(
+                    amount,
+                    withSuffix: false,
+                  );
                   return GestureDetector(
                     onTap: () {
                       setModalState(() {
@@ -214,7 +218,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 onChanged: (value) {
                   setModalState(() {
-                    selectedAmount = int.tryParse(value);
+                    selectedAmount = int.tryParse(
+                      PersianUtils.toEnglishDigits(value),
+                    );
                   });
                 },
               ),
@@ -263,12 +269,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _initiatePayment(int amount) {
-    // TODO: Integrate with Cafe Bazaar when ready
-    // For now, show a placeholder message
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'درگاه پرداخت به زودی فعال می‌شود. مبلغ انتخابی: ${NumberFormat('#,###', 'fa_IR').format(amount)} تومان',
+          'درخواست افزایش موجودی ${PersianUtils.formatToman(amount)} ثبت شد؛ در حال انتقال به صفحه کیف پول...',
           style: const TextStyle(fontFamily: 'Vazir'),
         ),
         backgroundColor: AppTheme.snappPrimary,
@@ -276,6 +280,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
+    Navigator.pushNamed(context, '/billing');
   }
 
   @override
@@ -348,43 +353,51 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // endDrawer: const HamburgerMenu(), // Moved to MainScreen for correct z-index
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            20,
-            10,
-            20,
-            100,
-          ), // Bottom padding for nav bar
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 30),
-
-              _buildSectionTitle('خدمات پرکاربرد', Icons.grid_view_rounded),
-              const SizedBox(height: 16),
-              _buildServicesGrid(),
-
-              // User favorites section (only show if user has favorites)
-              if (userFavoriteServices.isNotEmpty) ...[
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await _loadPopularServices();
+            await _loadData();
+            ref.invalidate(myTicketsProvider);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              20,
+              10,
+              20,
+              100,
+            ), // Bottom padding for nav bar
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(),
                 const SizedBox(height: 30),
+
+                _buildSectionTitle('خدمات پرکاربرد', Icons.grid_view_rounded),
+                const SizedBox(height: 16),
+                _buildServicesGrid(),
+
+                // User favorites section (only show if user has favorites)
+                if (userFavoriteServices.isNotEmpty) ...[
+                  const SizedBox(height: 30),
+                  _buildSectionTitle(
+                    'علاقه‌مندی‌های شما',
+                    Icons.favorite_rounded,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildUserFavoritesGrid(userFavoriteServices),
+                ],
+
+                const SizedBox(height: 30),
+
                 _buildSectionTitle(
-                  'علاقه‌مندی‌های شما',
-                  Icons.favorite_rounded,
+                  'درخواست‌های اخیر',
+                  Icons.confirmation_number_rounded,
                 ),
                 const SizedBox(height: 16),
-                _buildUserFavoritesGrid(userFavoriteServices),
+                _buildActiveTickets(ticketsAsync),
               ],
-
-              const SizedBox(height: 30),
-
-              _buildSectionTitle(
-                'درخواست‌های اخیر',
-                Icons.confirmation_number_rounded,
-              ),
-              const SizedBox(height: 16),
-              _buildActiveTickets(ticketsAsync),
-            ],
+            ),
           ),
         ),
       ),
@@ -394,10 +407,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildHeader() {
     // Watch wallet provider
     final walletState = ref.watch(walletProvider);
-    final formattedBalance = NumberFormat(
-      '#,###',
-      'fa_IR',
-    ).format(walletState.balance);
+    final formattedBalance = PersianUtils.formatToman(
+      walletState.balance,
+      withSuffix: false,
+    );
 
     // Watch currentUser provider
     final user = ref.watch(currentUserProvider);
@@ -590,6 +603,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             }),
           );
         },
+      );
+    }
+
+    if (_servicesError != null) {
+      return Center(
+        child: Column(
+          children: [
+            Text(
+              _servicesError!,
+              style: const TextStyle(color: Colors.red, fontFamily: 'Vazir'),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton.icon(
+              onPressed: _loadPopularServices,
+              icon: const Icon(Icons.refresh),
+              label: const Text('تلاش مجدد'),
+            ),
+          ],
+        ),
       );
     }
 
@@ -840,7 +872,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                _getTicketStatusText(ticket.status),
+                                ticket.getStatusText(),
                                 style: TextStyle(
                                   color: statusColor,
                                   fontSize: 10,
@@ -850,7 +882,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                             ),
                             Text(
-                              '#${ticket.id.substring(0, 4)}',
+                              '#${ticket.displayCode}',
                               style: TextStyle(
                                 color: Colors.grey.shade400,
                                 fontSize: 12,
@@ -877,7 +909,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              '${Jalali.fromDateTime(ticket.createdAt).formatter.yyyy}/${Jalali.fromDateTime(ticket.createdAt).formatter.mm}/${Jalali.fromDateTime(ticket.createdAt).formatter.dd}',
+                              PersianUtils.formatJalaliDate(ticket.createdAt),
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: Colors.grey,
@@ -926,7 +958,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
       ),
-      error: (e, s) => Text('Error: $e'),
+      error: (e, s) => Text('خطا در دریافت درخواست‌ها: $e'),
     );
   }
 
@@ -942,21 +974,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return Colors.red;
       case TicketStatus.cancelled:
         return Colors.grey;
-    }
-  }
-
-  String _getTicketStatusText(TicketStatus status) {
-    switch (status) {
-      case TicketStatus.pending:
-        return 'در انتظار';
-      case TicketStatus.processing:
-        return 'در حال بررسی';
-      case TicketStatus.completed:
-        return 'تکمیل شده';
-      case TicketStatus.rejected:
-        return 'رد شده';
-      case TicketStatus.cancelled:
-        return 'لغو شده';
     }
   }
 }

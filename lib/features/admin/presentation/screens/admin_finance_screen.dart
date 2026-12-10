@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/api_client.dart';
+import '../../../../utils/persian_utils.dart';
 
 class AdminFinanceScreen extends ConsumerStatefulWidget {
   const AdminFinanceScreen({super.key});
@@ -32,33 +33,27 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen>
 
   Future<void> _loadData() async {
     try {
-      final supabase = Supabase.instance.client;
+      final res = await ApiClient().get('admin/finance');
+      _transactions = List<Map<String, dynamic>>.from(
+        (res['transactions'] as List?) ?? [],
+      ).map((t) => {
+            ...t,
+            'profiles': {
+              'full_name': t['user_full_name'],
+              'phone_number': t['user_phone'],
+            },
+          }).toList();
 
-      // Load transactions (may not exist)
-      try {
-        final transactionsRes = await supabase
-            .from('transactions')
-            .select(
-              '*, profiles!transactions_user_id_fkey(full_name, phone_number)',
-            )
-            .order('created_at', ascending: false);
-        _transactions = List<Map<String, dynamic>>.from(transactionsRes);
-      } catch (e) {
-        debugPrint('transactions table may not exist: $e');
-      }
-
-      // Load payments (may not exist)
-      try {
-        final paymentsRes = await supabase
-            .from('service_payments')
-            .select(
-              '*, profiles!service_payments_user_id_fkey(full_name, phone_number), services(title)',
-            )
-            .order('created_at', ascending: false);
-        _payments = List<Map<String, dynamic>>.from(paymentsRes);
-      } catch (e) {
-        debugPrint('service_payments table may not exist: $e');
-      }
+      _payments = List<Map<String, dynamic>>.from(
+        (res['service_payments'] as List?) ?? [],
+      ).map((p) => {
+            ...p,
+            'profiles': {
+              'full_name': p['user_full_name'],
+              'phone_number': p['user_phone'],
+            },
+            'services': {'title': p['service_title']},
+          }).toList();
 
       if (mounted) setState(() => _loading = false);
     } catch (e) {
@@ -153,8 +148,9 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen>
         .fold<int>(0, (sum, t) => sum + ((t['amount'] ?? 0) as int));
 
     final totalPaid = _payments
-        .where((p) => p['status'] == 'paid')
-        .fold<int>(0, (sum, p) => sum + ((p['amount'] ?? 0) as int));
+        .where((p) => (p['payment_status'] ?? p['status']) == 'paid')
+        .fold<num>(0, (sum, p) => sum + ((p['amount'] ?? 0) as num))
+        .toInt();
 
     final pendingCount = _transactions
         .where((t) => t['status'] == 'pending')
@@ -378,7 +374,7 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen>
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${amount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} ریال',
+                  PersianUtils.formatToman((amount as num?) ?? 0),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: _getTypeColor(type),
@@ -411,7 +407,7 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen>
   }
 
   Widget _buildPaymentCard(Map<String, dynamic> payment) {
-    final status = payment['status'] ?? 'pending';
+    final status = payment['payment_status'] ?? payment['status'] ?? 'pending';
     final profile = payment['profiles'] as Map<String, dynamic>?;
     final service = payment['services'] as Map<String, dynamic>?;
     final amount = payment['amount'] ?? 0;
@@ -458,7 +454,7 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen>
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${amount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')} ریال',
+                  PersianUtils.formatToman((amount as num?) ?? 0),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     color: Colors.blue,

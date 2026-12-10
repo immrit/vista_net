@@ -54,8 +54,8 @@ class HelpScreen extends StatelessWidget {
               _buildContactItem(
                 icon: Icons.chat_rounded,
                 title: 'چت آنلاین',
-                subtitle: 'پشتیبانی 24 ساعته',
-                onTap: () {},
+                subtitle: 'گفتگو با تیم پشتیبانی ویستانت',
+                onTap: () => Navigator.pushNamed(context, '/support-chat'),
               ),
             ],
           ),

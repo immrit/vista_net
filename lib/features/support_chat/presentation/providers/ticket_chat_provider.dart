@@ -4,20 +4,16 @@ import '../../../../features/auth/presentation/providers/auth_provider.dart';
 import '../../data/models/ticket_message.dart';
 import '../../data/repositories/chat_repository.dart';
 
-// Repository Provider
 final chatRepositoryProvider = Provider<ChatRepository>((ref) {
-  final supabase = ref.watch(supabaseClientProvider);
-  return ChatRepository(supabase);
+  return ChatRepository();
 });
 
-// Stream of messages for a specific ticket
 final ticketMessagesProvider =
     StreamProvider.family<List<TicketMessage>, String>((ref, ticketId) {
       final repository = ref.watch(chatRepositoryProvider);
       return repository.getMessages(ticketId);
     });
 
-// Chat Controller for actions
 class ChatController extends StateNotifier<AsyncValue<void>> {
   final ChatRepository _repository;
   final Ref _ref;
@@ -27,15 +23,16 @@ class ChatController extends StateNotifier<AsyncValue<void>> {
     : super(const AsyncValue.data(null));
 
   Future<void> sendMessage(String text) async {
-    final user = _ref.read(currentUserProvider);
-    if (user == null || text.trim().isEmpty) return;
+    final user = _ref.read(authProvider);
+    if (user.userId == null || text.trim().isEmpty) return;
 
     state = const AsyncValue.loading();
     try {
       await _repository.sendMessage(
         ticketId: _ticketId,
         message: text,
-        senderId: user['id'],
+        senderId: user.userId!,
+        isAdmin: user.role == 'admin',
       );
       state = const AsyncValue.data(null);
     } catch (e, st) {
@@ -44,14 +41,14 @@ class ChatController extends StateNotifier<AsyncValue<void>> {
   }
 
   Future<void> sendFile(File file, String type, {String? caption}) async {
-    final user = _ref.read(currentUserProvider);
-    if (user == null) return;
+    final user = _ref.read(authProvider);
+    if (user.userId == null) return;
 
     state = const AsyncValue.loading();
     try {
       await _repository.sendFileMessage(
         ticketId: _ticketId,
-        senderId: user['id'],
+        senderId: user.userId!,
         file: file,
         messageType: type,
         caption: caption,

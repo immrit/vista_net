@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/api_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../service_requests/presentation/providers/my_tickets_provider.dart';
+import '../../../wallet/presentation/providers/wallet_provider.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
-  const AdminDashboardScreen({super.key});
+  final ValueChanged<int>? onSelectTab;
+
+  const AdminDashboardScreen({super.key, this.onSelectTab});
 
   @override
   ConsumerState<AdminDashboardScreen> createState() =>
@@ -16,8 +20,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   int _totalTickets = 0;
   int _openTickets = 0;
   int _todayTickets = 0;
-  // ignore: unused_field
-  int _completedTickets = 0;
+  int _unreadSupport = 0;
+  int _activeUsers = 0;
   bool _isLoading = true;
 
   @override
@@ -28,40 +32,17 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
   Future<void> _loadStats() async {
     try {
-      final supabase = Supabase.instance.client;
-      final today = DateTime.now().toIso8601String().split('T')[0];
-
-      // Get all tickets count
-      final allResponse = await supabase.from('tickets').select('id');
-      final total = (allResponse as List).length;
-
-      // Get open tickets count
-      final openResponse = await supabase.from('tickets').select('id').inFilter(
-        'status',
-        ['open', 'in_progress', 'pending'],
-      );
-      final open = (openResponse as List).length;
-
-      // Get today's tickets
-      final todayResponse = await supabase
-          .from('tickets')
-          .select('id')
-          .gte('created_at', today);
-      final todayCount = (todayResponse as List).length;
-
-      // Get completed tickets
-      final completedResponse = await supabase
-          .from('tickets')
-          .select('id')
-          .eq('status', 'completed');
-      final completed = (completedResponse as List).length;
-
+      final res = await ApiClient().get('admin/dashboard');
       if (mounted) {
         setState(() {
-          _totalTickets = total;
-          _openTickets = open;
-          _todayTickets = todayCount;
-          _completedTickets = completed;
+          _totalTickets = (res['total_tickets'] as num?)?.toInt() ?? 0;
+          _openTickets =
+              (res['open_tickets'] as num?)?.toInt() ??
+              (res['pending_tickets'] as num?)?.toInt() ??
+              0;
+          _todayTickets = (res['today_tickets'] as num?)?.toInt() ?? 0;
+          _unreadSupport = (res['unread_support'] as num?)?.toInt() ?? 0;
+          _activeUsers = (res['active_users'] as num?)?.toInt() ?? 0;
           _isLoading = false;
         });
       }
@@ -85,6 +66,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               await ref.read(authProvider.notifier).signOut();
+              ref.invalidate(myTicketsProvider);
+              ref.invalidate(walletProvider);
             },
           ),
         ],
@@ -140,7 +123,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         const SizedBox(width: 16),
                         _buildStatCard(
                           'کاربران فعال',
-                          0, // Placeholder
+                          _activeUsers,
                           Icons.people_outline,
                           Colors.teal,
                           Colors.tealAccent,
@@ -160,28 +143,27 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     const SizedBox(height: 16),
 
                     _buildQuickAction(
-                      'مدیریت خدمات',
-                      'افزودن و ویرایش خدمات موجود',
-                      Icons.category_outlined,
+                      'مدیریت درخواست‌ها و تیکت‌ها',
+                      _unreadSupport > 0
+                          ? '$_openTickets درخواست باز • $_unreadSupport پیام خوانده‌نشده'
+                          : '$_openTickets درخواست در جریان',
+                      Icons.confirmation_number_outlined,
                       Colors.indigo,
-                      () {
-                        // Quick action navigation
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('به زودی...')),
-                        );
-                      },
+                      () => widget.onSelectTab?.call(1),
+                    ),
+                    _buildQuickAction(
+                      'مدیریت کاربران',
+                      'مشاهده کاربران، مدارک و کیف پول',
+                      Icons.people_alt_outlined,
+                      Colors.teal,
+                      () => widget.onSelectTab?.call(2),
                     ),
                     _buildQuickAction(
                       'گزارشات مالی',
                       'مشاهده تراکنش‌ها و درآمدها',
                       Icons.bar_chart_rounded,
                       Colors.green,
-                      () {
-                        // Quick action navigation
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('به زودی...')),
-                        );
-                      },
+                      () => widget.onSelectTab?.call(3),
                     ),
                   ],
                 ),

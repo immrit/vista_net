@@ -1,333 +1,250 @@
 import 'package:flutter/material.dart';
-import '../../../../services/billing_service.dart';
-import '../../../../widgets/shimmer_loading.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../config/app_theme.dart';
+import '../../../../utils/persian_utils.dart';
+import '../providers/wallet_provider.dart';
+import '../../../../features/auth/presentation/providers/auth_provider.dart';
 
-class BillingScreen extends StatefulWidget {
+class BillingScreen extends ConsumerStatefulWidget {
   const BillingScreen({super.key});
 
   @override
-  State<BillingScreen> createState() => _BillingScreenState();
+  ConsumerState<BillingScreen> createState() => _BillingScreenState();
 }
 
-class _BillingScreenState extends State<BillingScreen> {
-  final BillingService _billingService = BillingService();
-  List<Product> _products = [];
-  bool _isLoading = false;
-  String _statusMessage = '';
-
-  // Sample product IDs - replace with your actual product IDs from Cafe Bazaar
-  final List<String> _productIds = [
-    'premium_upgrade',
-    'remove_ads',
-    'unlock_features',
-    'monthly_subscription',
-  ];
+class _BillingScreenState extends ConsumerState<BillingScreen> {
+  List<Map<String, dynamic>> _transactions = [];
+  bool _isLoading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _initializeBilling();
+    _loadWalletData();
   }
 
-  Future<void> _initializeBilling() async {
+  Future<void> _loadWalletData() async {
     setState(() {
       _isLoading = true;
-      _statusMessage = 'Initializing billing...';
+      _error = null;
     });
-
-    final result = await _billingService.initialize();
-
-    if (result) {
-      await _loadProductDetails();
-      setState(() {
-        _statusMessage = 'Billing initialized successfully';
-      });
-    } else {
-      setState(() {
-        _statusMessage = 'Failed to initialize billing';
-      });
+    try {
+      await ref.read(walletProvider.notifier).refreshBalance();
+      final userId = ref.read(authProvider).userId ?? '';
+      final list = await ref
+          .read(walletRepositoryProvider)
+          .getTransactions(userId);
+      if (mounted) {
+        setState(() {
+          _transactions = list;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = 'خطا در دریافت اطلاعات کیف پول: $e';
+          _isLoading = false;
+        });
+      }
     }
-
-    setState(() {
-      _isLoading = false;
-    });
-  }
-
-  Future<void> _loadProductDetails() async {
-    final result = await _billingService.getMultipleProductDetails(_productIds);
-
-    if (result.isSuccess && result.data != null) {
-      setState(() {
-        _products = (result.data as List)
-            .map((json) => Product.fromJson(json))
-            .toList();
-      });
-    }
-  }
-
-  Future<void> _purchaseProduct(String productId) async {
-    setState(() {
-      _isLoading = true;
-      _statusMessage = 'Processing purchase...';
-    });
-
-    final result = await _billingService.purchaseProduct(productId);
-
-    setState(() {
-      _isLoading = false;
-      _statusMessage = result.message;
-    });
-
-    if (result.isSuccess) {
-      _showSuccessDialog(
-        'Purchase Successful',
-        'Your purchase has been completed successfully!',
-      );
-    } else {
-      _showErrorDialog('Purchase Failed', result.message);
-    }
-  }
-
-  Future<void> _restorePurchases() async {
-    setState(() {
-      _isLoading = true;
-      _statusMessage = 'Restoring purchases...';
-    });
-
-    final result = await _billingService.restorePurchases();
-
-    setState(() {
-      _isLoading = false;
-      _statusMessage = result.message;
-    });
-
-    if (result.isSuccess) {
-      _showSuccessDialog(
-        'Purchases Restored',
-        'Your purchases have been restored successfully!',
-      );
-    } else {
-      _showErrorDialog('Restore Failed', result.message);
-    }
-  }
-
-  void _showSuccessDialog(String title, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showErrorDialog(String title, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final walletState = ref.watch(walletProvider);
+
     return Scaffold(
+      backgroundColor: AppTheme.snappLightGray,
       appBar: AppBar(
-        title: const Text('Cafe Bazaar Billing'),
-        backgroundColor: Colors.blue,
+        title: const Text('کیف پول و تراکنش‌ها'),
+        backgroundColor: AppTheme.snappPrimary,
         foregroundColor: Colors.white,
+        centerTitle: true,
         actions: [
           IconButton(
-            icon: const Icon(Icons.restore),
-            onPressed: _restorePurchases,
-            tooltip: 'Restore Purchases',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _loadWalletData,
+            tooltip: 'بروزرسانی',
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Status message
-          if (_statusMessage.isNotEmpty)
+      body: RefreshIndicator(
+        onRefresh: _loadWalletData,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: [
             Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color:
-                    _statusMessage.contains('Failed') ||
-                        _statusMessage.contains('error')
-                    ? Colors.red.shade100
-                    : Colors.green.shade100,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color:
-                      _statusMessage.contains('Failed') ||
-                          _statusMessage.contains('error')
-                      ? Colors.red
-                      : Colors.green,
+                gradient: const LinearGradient(
+                  colors: [AppTheme.snappPrimary, AppTheme.snappSecondary],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.snappPrimary.withValues(alpha: 0.35),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-              child: Text(
-                _statusMessage,
-                style: TextStyle(
-                  color:
-                      _statusMessage.contains('Failed') ||
-                          _statusMessage.contains('error')
-                      ? Colors.red.shade800
-                      : Colors.green.shade800,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-
-          // Loading indicator
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: ShimmerLoading.circular(size: 40)),
-            ),
-
-          // Products list
-          Expanded(
-            child: _products.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No products available',
-                      style: TextStyle(fontSize: 16, color: Colors.grey),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'موجودی فعلی کیف پول',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    PersianUtils.formatToman(walletState.balance),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _products.length,
-                    itemBuilder: (context, index) {
-                      final product = _products[index];
-                      final isPurchased = _billingService.isProductPurchased(
-                        product.productId,
-                      );
-
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        elevation: 2,
-                        child: ListTile(
-                          title: Text(
-                            product.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.support_agent_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'برای شارژ سریع کیف پول، با پشتیبانی گفتگو کنید یا از پنل کافینت اقدام نمایید.',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              height: 1.4,
                             ),
                           ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(product.description),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${product.price} ${product.currency}',
-                                style: TextStyle(
-                                  color: Colors.blue.shade700,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (isPurchased)
-                                Container(
-                                  margin: const EdgeInsets.only(top: 4),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.green.shade100,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    'Purchased',
-                                    style: TextStyle(
-                                      color: Colors.green.shade800,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          trailing: isPurchased
-                              ? Icon(
-                                  Icons.check_circle,
-                                  color: Colors.green.shade600,
-                                )
-                              : ElevatedButton(
-                                  onPressed: _isLoading
-                                      ? null
-                                      : () =>
-                                            _purchaseProduct(product.productId),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.blue,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  child: const Text('Buy'),
-                                ),
                         ),
-                      );
-                    },
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/support-chat'),
+                          style: TextButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppTheme.snappPrimary,
+                          ),
+                          child: const Text('پشتیبانی'),
+                        ),
+                      ],
+                    ),
                   ),
-          ),
-        ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'تاریخچه تراکنش‌ها',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            if (_isLoading)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Text(_error!, style: const TextStyle(color: Colors.red)),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: _loadWalletData,
+                        child: const Text('تلاش مجدد'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (_transactions.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(32),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Column(
+                  children: [
+                    Icon(
+                      Icons.receipt_long_rounded,
+                      size: 48,
+                      color: Colors.grey,
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'هنوز تراکنشی ثبت نشده است',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ..._transactions.map(_buildTransactionTile),
+          ],
+        ),
       ),
     );
   }
-}
 
-/// Billing Provider for state management
-class BillingProvider extends ChangeNotifier {
-  final BillingService _billingService = BillingService();
+  Widget _buildTransactionTile(Map<String, dynamic> tx) {
+    final type = (tx['type'] ?? '').toString();
+    final isCredit = type == 'deposit' || type == 'refund';
+    final amount = (tx['amount'] as num?)?.toDouble() ?? 0;
+    final desc = (tx['description'] ?? '').toString();
+    final createdAt = DateTime.tryParse((tx['created_at'] ?? '').toString());
+    final dateStr = createdAt != null
+        ? PersianUtils.formatJalaliDateTime(createdAt)
+        : '';
 
-  bool _isInitialized = false;
-  List<String> _purchasedItems = [];
-  String _statusMessage = '';
-
-  bool get isInitialized => _isInitialized;
-  List<String> get purchasedItems => _purchasedItems;
-  String get statusMessage => _statusMessage;
-
-  Future<void> initialize() async {
-    final result = await _billingService.initialize();
-    _isInitialized = result;
-    _statusMessage = result
-        ? 'Billing initialized successfully'
-        : 'Failed to initialize billing';
-    _purchasedItems = _billingService.purchasedItems;
-    notifyListeners();
-  }
-
-  Future<void> purchaseProduct(String productId) async {
-    final result = await _billingService.purchaseProduct(productId);
-    _statusMessage = result.message;
-    _purchasedItems = _billingService.purchasedItems;
-    notifyListeners();
-  }
-
-  Future<void> restorePurchases() async {
-    final result = await _billingService.restorePurchases();
-    _statusMessage = result.message;
-    _purchasedItems = _billingService.purchasedItems;
-    notifyListeners();
-  }
-
-  bool isProductPurchased(String productId) {
-    return _billingService.isProductPurchased(productId);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: isCredit
+              ? Colors.green.withValues(alpha: 0.12)
+              : Colors.red.withValues(alpha: 0.12),
+          child: Icon(
+            isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+            color: isCredit ? Colors.green : Colors.red,
+          ),
+        ),
+        title: Text(
+          desc.isNotEmpty ? desc : (isCredit ? 'واریز / بازگشت وجه' : 'پرداخت'),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+        subtitle: Text(
+          dateStr,
+          style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+        ),
+        trailing: Text(
+          '${isCredit ? '+' : '-'} ${PersianUtils.formatToman(amount)}',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: isCredit ? Colors.green[700] : Colors.red[700],
+            fontSize: 13,
+          ),
+        ),
+      ),
+    );
   }
 }

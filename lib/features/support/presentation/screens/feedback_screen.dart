@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/chat_service.dart';
 
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key});
@@ -114,9 +115,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text('📧 ایمیل: support@vistanet.com'),
-                      const Text('📱 تلفن: 021-12345678'),
-                      const Text('🌐 وب‌سایت: www.vistanet.com'),
+                      const Text('📧 ایمیل: support@coffevista.ir'),
+                      const Text('🌐 پنل و وب‌سایت: coffevista.ir'),
                     ],
                   ),
                 ),
@@ -161,13 +161,16 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         _isSubmitting = true;
       });
 
-      // شبیه‌سازی ارسال بازخورد
-      await Future.delayed(const Duration(seconds: 2));
+      await ChatService().submitFeedback(
+        type: 'suggestion',
+        subject: 'بازخورد اپلیکیشن (امتیاز $_selectedRating از ۵)',
+        message: _feedbackController.text.trim(),
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('بازخورد شما با موفقیت ارسال شد'),
+            content: Text('بازخورد شما با موفقیت ثبت شد'),
             backgroundColor: Colors.green,
           ),
         );

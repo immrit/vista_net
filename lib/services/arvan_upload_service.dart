@@ -1,49 +1,50 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:mime/mime.dart';
 import '../config/app_config.dart';
+import '../utils/persian_utils.dart';
+import 'api_client.dart';
 
 class ArvanUploadService {
-  // آپلود تصویر
   static Future<String> uploadImage(
     File imageFile,
     String folder, {
     String? customFileName,
   }) async {
-    // TODO: پیاده‌سازی آپلود به آروان کلود
-    await Future.delayed(const Duration(seconds: 1)); // شبیه‌سازی آپلود
-    return 'https://example.com/uploaded-image.jpg';
+    return uploadFile(imageFile, folder, customFileName: customFileName);
   }
 
-  // آپلود فایل
   static Future<String> uploadFile(
     File file,
     String folder, {
     String? customFileName,
   }) async {
-    // TODO: پیاده‌سازی آپلود به آروان کلود
-    await Future.delayed(const Duration(seconds: 1)); // شبیه‌سازی آپلود
-    return 'https://example.com/uploaded-file.pdf';
+    final bytes = await file.readAsBytes();
+    final name = customFileName ?? file.uri.pathSegments.last;
+    final contentType = lookupMimeType(name) ?? 'application/octet-stream';
+    return uploadFileFromBytes(bytes, name, folder, contentType);
   }
 
-  // آپلود فایل از بایت‌ها
   static Future<String> uploadFileFromBytes(
     Uint8List bytes,
     String fileName,
     String folder,
     String contentType,
   ) async {
-    // TODO: پیاده‌سازی آپلود به آروان کلود
-    await Future.delayed(const Duration(seconds: 1)); // شبیه‌سازی آپلود
-    return 'https://example.com/uploaded-file.pdf';
+    return ApiClient().presignAndUpload(
+      bytes: bytes,
+      fileName: fileName,
+      contentType: contentType,
+      folder: folder,
+    );
   }
 
-  // حذف فایل
   static Future<void> deleteFile(String fileUrl) async {
-    // TODO: پیاده‌سازی حذف از آروان کلود
-    await Future.delayed(const Duration(seconds: 1)); // شبیه‌سازی حذف
+    final key = PersianUtils.normalizeS3ObjectKey(fileUrl);
+    if (key.isEmpty) return;
+    await ApiClient().deleteStorageObject(key);
   }
 
-  // بررسی اعتبار فایل
   static bool isValidImageFile(String filePath) {
     final extension = filePath.split('.').last.toLowerCase();
     return AppConfig.allowedImageTypes.contains(extension);
@@ -54,7 +55,6 @@ class ArvanUploadService {
     return AppConfig.allowedDocumentTypes.contains(extension);
   }
 
-  // بررسی اندازه فایل
   static bool isValidFileSize(int fileSizeInBytes) {
     final maxSizeInBytes = AppConfig.maxFileSizeMB * 1024 * 1024;
     return fileSizeInBytes <= maxSizeInBytes;

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../services/chat_service.dart';
+import '../../../../utils/persian_utils.dart';
 
 class SupportChatScreen extends StatefulWidget {
   const SupportChatScreen({super.key});
@@ -15,38 +17,53 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   final ChatService _chatService = ChatService();
   final List<ChatMessage> _messages = [];
   bool _isTyping = false;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _loadMessages();
+    _chatService.markSupportMessagesAsRead().catchError((_) {});
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _loadMessages(silent: true);
+    });
   }
 
-  Future<void> _loadMessages() async {
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _messageController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMessages({bool silent = false}) async {
     try {
       final messages = await _chatService.getSupportMessages();
+      if (!mounted) return;
       setState(() {
         _messages.clear();
         for (final message in messages) {
           _messages.add(
             ChatMessage(
-              text: message['message'],
-              isUser: message['is_from_user'],
-              timestamp: DateTime.parse(message['created_at']),
+              text: (message['message'] ?? '').toString(),
+              isUser: message['is_from_user'] == true,
+              timestamp:
+                  DateTime.tryParse((message['created_at'] ?? '').toString()) ??
+                  DateTime.now(),
             ),
           );
         }
 
-        // اگر پیامی وجود ندارد، پیام خوش‌آمدگویی اضافه می‌کنیم
         if (_messages.isEmpty) {
           _addWelcomeMessage();
         }
       });
-      _scrollToBottom();
-    } catch (e) {
-      setState(() {
+      if (!silent) _scrollToBottom();
+    } catch (_) {
+      if (!silent && mounted && _messages.isEmpty) {
         _addWelcomeMessage();
-      });
+      }
     }
   }
 
@@ -54,7 +71,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     setState(() {
       _messages.add(
         ChatMessage(
-          text: 'سلام! خوش آمدید. چطور می‌تونم کمکتون کنم؟',
+          text: 'سلام! خوش آمدید. سوال یا درخواست خود را بنویسید تا کارشناسان پشتیبانی پاسخ دهند.',
           isUser: false,
           timestamp: DateTime.now(),
         ),
@@ -63,9 +80,9 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   }
 
   Future<void> _sendMessage() async {
-    if (_messageController.text.trim().isEmpty) return;
-
     final message = _messageController.text.trim();
+    if (message.isEmpty || _isTyping) return;
+
     setState(() {
       _messages.add(
         ChatMessage(text: message, isUser: true, timestamp: DateTime.now()),
@@ -77,34 +94,17 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     _scrollToBottom();
 
     try {
-      // ارسال پیام به سرور
       await _chatService.sendSupportMessage(message);
-
-      // شبیه‌سازی پاسخ ادمین
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) {
-          setState(() {
-            _isTyping = false;
-            _messages.add(
-              ChatMessage(
-                text:
-                    'متشکرم از پیام شما. تیم پشتیبانی به زودی پاسخ خواهد داد.',
-                isUser: false,
-                timestamp: DateTime.now(),
-              ),
-            );
-          });
-          _scrollToBottom();
-        }
-      });
+      await _loadMessages();
     } catch (e) {
-      setState(() {
-        _isTyping = false;
-      });
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('خطا در ارسال پیام: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isTyping = false);
       }
     }
   }
@@ -643,25 +643,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   }
 
   String _formatTime(DateTime timestamp) {
-    final now = DateTime.now();
-    final difference = now.difference(timestamp);
-
-    if (difference.inMinutes < 1) {
-      return 'الان';
-    } else if (difference.inHours < 1) {
-      return '${difference.inMinutes} دقیقه پیش';
-    } else if (difference.inDays < 1) {
-      return '${difference.inHours} ساعت پیش';
-    } else {
-      return '${timestamp.day}/${timestamp.month}';
-    }
-  }
-
-  @override
-  void dispose() {
-    _messageController.dispose();
-    _scrollController.dispose();
-    super.dispose();
+    return PersianUtils.formatRelativeOrJalali(timestamp);
   }
 }
 

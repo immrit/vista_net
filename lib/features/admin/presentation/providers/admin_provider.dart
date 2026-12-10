@@ -1,13 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../data/admin_constants.dart';
+import '../../../../services/api_client.dart';
 
-/// Admin Stats Model
 class AdminStats {
   final int totalUsers;
   final int totalTickets;
   final int pendingTickets;
+  final int todayTickets;
+  final int openTickets;
+  final int unreadSupport;
   final int totalServices;
   final int activeServices;
 
@@ -15,6 +16,9 @@ class AdminStats {
     this.totalUsers = 0,
     this.totalTickets = 0,
     this.pendingTickets = 0,
+    this.todayTickets = 0,
+    this.openTickets = 0,
+    this.unreadSupport = 0,
     this.totalServices = 0,
     this.activeServices = 0,
   });
@@ -23,6 +27,9 @@ class AdminStats {
     int? totalUsers,
     int? totalTickets,
     int? pendingTickets,
+    int? todayTickets,
+    int? openTickets,
+    int? unreadSupport,
     int? totalServices,
     int? activeServices,
   }) {
@@ -30,50 +37,32 @@ class AdminStats {
       totalUsers: totalUsers ?? this.totalUsers,
       totalTickets: totalTickets ?? this.totalTickets,
       pendingTickets: pendingTickets ?? this.pendingTickets,
+      todayTickets: todayTickets ?? this.todayTickets,
+      openTickets: openTickets ?? this.openTickets,
+      unreadSupport: unreadSupport ?? this.unreadSupport,
       totalServices: totalServices ?? this.totalServices,
       activeServices: activeServices ?? this.activeServices,
     );
   }
 }
 
-/// Admin State Notifier
 class AdminNotifier extends StateNotifier<AdminStats> {
-  final SupabaseClient _supabase;
+  final ApiClient _api = ApiClient();
 
-  AdminNotifier(this._supabase) : super(const AdminStats());
+  AdminNotifier() : super(const AdminStats());
 
   Future<void> loadStats() async {
     try {
-      // Use count method correctly for supabase_flutter
-      final usersRes = await _supabase
-          .from('profiles')
-          .select('id')
-          .count(CountOption.exact);
-      final ticketsRes = await _supabase
-          .from('tickets')
-          .select('id')
-          .count(CountOption.exact);
-      final pendingRes = await _supabase
-          .from('tickets')
-          .select('id')
-          .eq('status', 'open')
-          .count(CountOption.exact);
-      final servicesRes = await _supabase
-          .from('services')
-          .select('id')
-          .count(CountOption.exact);
-      final activeRes = await _supabase
-          .from('services')
-          .select('id')
-          .eq('is_active', true)
-          .count(CountOption.exact);
-
+      final res = await _api.get('admin/dashboard');
       state = AdminStats(
-        totalUsers: usersRes.count,
-        totalTickets: ticketsRes.count,
-        pendingTickets: pendingRes.count,
-        totalServices: servicesRes.count,
-        activeServices: activeRes.count,
+        totalUsers: (res['total_users'] as num?)?.toInt() ?? 0,
+        totalTickets: (res['total_tickets'] as num?)?.toInt() ?? 0,
+        pendingTickets: (res['pending_tickets'] as num?)?.toInt() ?? 0,
+        todayTickets: (res['today_tickets'] as num?)?.toInt() ?? 0,
+        openTickets: (res['open_tickets'] as num?)?.toInt() ?? 0,
+        unreadSupport: (res['unread_support'] as num?)?.toInt() ?? 0,
+        totalServices: (res['total_services'] as num?)?.toInt() ?? 0,
+        activeServices: (res['active_services'] as num?)?.toInt() ?? 0,
       );
     } catch (e) {
       debugPrint('Error loading admin stats: $e');
@@ -81,15 +70,11 @@ class AdminNotifier extends StateNotifier<AdminStats> {
   }
 }
 
-/// Provider to check if current user is admin
 final isAdminProvider = Provider<bool>((ref) {
-  final user = Supabase.instance.client.auth.currentUser;
-  return AdminConstants.isAdmin(user?.id);
+  final api = ApiClient();
+  return api.currentUserRole == 'admin';
 });
 
-/// Admin Stats Provider
-final adminStatsProvider = StateNotifierProvider<AdminNotifier, AdminStats>((
-  ref,
-) {
-  return AdminNotifier(Supabase.instance.client);
+final adminStatsProvider = StateNotifierProvider<AdminNotifier, AdminStats>((ref) {
+  return AdminNotifier();
 });

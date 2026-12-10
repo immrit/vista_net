@@ -10,8 +10,8 @@ class AppTheme {
   static const Color snappGray = Color(0xFF6B7280);
   static const Color snappLightGray = Color(0xFFF3F4F6);
 
-  // Persian font family - Using system default until fonts are added
-  static const String persianFont = 'Roboto';
+  // Persian font family registered in pubspec.yaml
+  static const String persianFont = 'Vazir';
 
   static ThemeData get lightTheme {
     return ThemeData(

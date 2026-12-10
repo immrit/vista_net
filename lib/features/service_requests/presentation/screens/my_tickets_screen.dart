@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shamsi_date/shamsi_date.dart';
 
 import '../../../../config/app_theme.dart';
 import '../../../../models/ticket_model.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../tickets/presentation/screens/ticket_chat_screen.dart';
 import '../providers/my_tickets_provider.dart';
 import '../../../../widgets/shimmer_loading.dart';
@@ -92,15 +92,33 @@ class _MyTicketsScreenState extends ConsumerState<MyTicketsScreen> {
                   final filteredTickets = _filterTickets(tickets);
 
                   if (filteredTickets.isEmpty) {
-                    return _buildEmptyState();
+                    return RefreshIndicator(
+                      onRefresh: () => ref.refresh(myTicketsProvider.future),
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          SizedBox(
+                            height: MediaQuery.of(context).size.height * 0.45,
+                            child: _buildEmptyState(),
+                          ),
+                        ],
+                      ),
+                    );
                   }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                    itemCount: filteredTickets.length,
-                    itemBuilder: (context, index) {
-                      return _TicketCard(ticket: filteredTickets[index]);
-                    },
+                  return RefreshIndicator(
+                    onRefresh: () => ref.refresh(myTicketsProvider.future),
+                    child: ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                      itemCount: filteredTickets.length,
+                      itemBuilder: (context, index) {
+                        return _TicketCard(
+                          ticket: filteredTickets[index],
+                          onUpdated: () => ref.invalidate(myTicketsProvider),
+                        );
+                      },
+                    ),
                   );
                 },
                 loading: () => ListView.separated(
@@ -117,9 +135,30 @@ class _MyTicketsScreenState extends ConsumerState<MyTicketsScreen> {
                   ),
                 ),
                 error: (err, stack) => Center(
-                  child: Text(
-                    'خطا در بارگذاری: $err',
-                    style: const TextStyle(fontFamily: 'Vazir'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: Colors.red,
+                          size: 48,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'خطا در بارگذاری: $err',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontFamily: 'Vazir'),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton.icon(
+                          onPressed: () => ref.invalidate(myTicketsProvider),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('تلاش مجدد'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -212,14 +251,14 @@ class _MyTicketsScreenState extends ConsumerState<MyTicketsScreen> {
 
     // Apply Search
     if (_searchQuery.isNotEmpty) {
+      final q = PersianUtils.toEnglishDigits(_searchQuery.trim().toLowerCase());
       filtered = filtered
           .where(
             (t) =>
-                t.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-                t.serviceTitle.toLowerCase().contains(
-                  _searchQuery.toLowerCase(),
-                ) ||
-                t.id.contains(_searchQuery), // Search by ID/Tracking code
+                t.title.toLowerCase().contains(q) ||
+                t.serviceTitle.toLowerCase().contains(q) ||
+                t.displayCode.toLowerCase().contains(q) ||
+                t.id.toLowerCase().contains(q),
           )
           .toList();
     }
@@ -230,18 +269,14 @@ class _MyTicketsScreenState extends ConsumerState<MyTicketsScreen> {
 
 class _TicketCard extends StatelessWidget {
   final TicketModel ticket;
+  final VoidCallback? onUpdated;
 
-  const _TicketCard({required this.ticket});
+  const _TicketCard({required this.ticket, this.onUpdated});
 
   @override
   Widget build(BuildContext context) {
     final statusColor = _getStatusColor(ticket.status);
-    // Placeholder date formatting - Replace with shamsi_date in real implementation if available
-    final jalaliDate = Jalali.fromDateTime(ticket.createdAt);
-    final formattedDate =
-        '${jalaliDate.formatter.yyyy}/${jalaliDate.formatter.mm}/${jalaliDate.formatter.dd}';
-    final formattedTime =
-        '${ticket.createdAt.hour.toString().padLeft(2, '0')}:${ticket.createdAt.minute.toString().padLeft(2, '0')}';
+    final formattedDate = PersianUtils.formatJalaliDateTime(ticket.createdAt);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -260,8 +295,8 @@ class _TicketCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () {
-            Navigator.push(
+          onTap: () async {
+            await Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (_) => TicketChatScreen(
@@ -270,6 +305,7 @@ class _TicketCard extends StatelessWidget {
                 ),
               ),
             );
+            onUpdated?.call();
           },
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -308,7 +344,7 @@ class _TicketCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'کد پیگیری: ${ticket.id.substring(0, 8)}',
+                            'کد پیگیری: ${ticket.displayCode}',
                             style: TextStyle(
                               fontSize: 11,
                               color: Colors.grey.shade500,
@@ -331,7 +367,7 @@ class _TicketCard extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        _getStatusText(ticket.status),
+                        ticket.getStatusText(),
                         style: TextStyle(
                           color: statusColor,
                           fontSize: 11,
@@ -379,7 +415,7 @@ class _TicketCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '$formattedDate - $formattedTime',
+                          formattedDate,
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.grey.shade500,
@@ -428,21 +464,6 @@ class _TicketCard extends StatelessWidget {
       case TicketStatus.rejected:
       case TicketStatus.cancelled:
         return Colors.red;
-    }
-  }
-
-  String _getStatusText(TicketStatus status) {
-    switch (status) {
-      case TicketStatus.pending:
-        return 'در انتظار بررسی';
-      case TicketStatus.processing:
-        return 'در حال انجام';
-      case TicketStatus.completed:
-        return 'تکمیل شده';
-      case TicketStatus.rejected:
-        return 'رد شده';
-      case TicketStatus.cancelled:
-        return 'لغو شده';
     }
   }
 }

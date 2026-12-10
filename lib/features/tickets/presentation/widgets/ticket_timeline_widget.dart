@@ -2,67 +2,71 @@ import 'package:flutter/material.dart';
 import '../../../../config/app_theme.dart';
 
 class TicketTimelineWidget extends StatelessWidget {
-  final String
-  currentStatus; // 'open', 'in_progress', 'waiting_for_payment', 'resolved', 'closed'
+  final String currentStatus;
 
   const TicketTimelineWidget({super.key, required this.currentStatus});
 
   @override
   Widget build(BuildContext context) {
-    // Define steps
-    // Mapping status to step index
-    // 0: Submitted (open)
-    // 1: Processing (in_progress)
-    // 2: Done (resolved/closed)
+    final normalized = currentStatus.toLowerCase();
+    final isCancelledOrRejected =
+        normalized == 'cancelled' || normalized == 'rejected';
 
-    // Note: Waiting for payment is a specific state, usually part of processing or a separate hold.
-    // For now let's use a 3-step or 4-step process.
-    // Let's assume:
-    // 1. Sent (Registered) - Always active if ticket exists
-    // 2. Processing (Assigned/In Progress)
-    // 3. Result (Resolved/Closed)
-
-    int currentStep = 0;
-    switch (currentStatus.toLowerCase()) {
+    int currentStep = 1;
+    switch (normalized) {
       case 'open':
-        currentStep =
-            1; // Passed step 1 (Sent), waiting at 2? Or just finished 1.
+      case 'submitted':
+      case 'pending':
+      case 'pending_payment':
+        currentStep = 1;
         break;
       case 'in_progress':
-        currentStep = 2; // Processing
-        break;
-      case 'waiting_for_payment': // If exists
+      case 'processing':
+      case 'waiting_for_payment':
         currentStep = 2;
         break;
+      case 'answered':
+      case 'completed':
+      case 'done':
       case 'resolved':
       case 'closed':
+      case 'cancelled':
+      case 'rejected':
         currentStep = 3;
         break;
       default:
         currentStep = 1;
     }
 
+    final finalLabel = normalized == 'cancelled'
+        ? 'لغو شده'
+        : normalized == 'rejected'
+        ? 'رد شده'
+        : 'پایان یافته';
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
       color: Colors.white,
       child: Row(
         children: [
-          _buildStep(context, 1, 'ثبت شده', currentStep >= 1, currentStep == 1),
-          _buildConnector(currentStep >= 2),
+          _buildStep(context, 1, 'ثبت شده', currentStep >= 1, currentStep == 1, false),
+          _buildConnector(currentStep >= 2, false),
           _buildStep(
             context,
             2,
             'در حال بررسی',
             currentStep >= 2,
             currentStep == 2,
+            false,
           ),
-          _buildConnector(currentStep >= 3),
+          _buildConnector(currentStep >= 3, isCancelledOrRejected),
           _buildStep(
             context,
             3,
-            'پایان یافته',
+            finalLabel,
             currentStep >= 3,
             currentStep == 3,
+            isCancelledOrRejected,
           ),
         ],
       ),
@@ -75,7 +79,9 @@ class TicketTimelineWidget extends StatelessWidget {
     String label,
     bool isActive,
     bool isCurrent,
+    bool isError,
   ) {
+    final activeColor = isError ? Colors.red : AppTheme.snappPrimary;
     return Expanded(
       child: Column(
         children: [
@@ -84,12 +90,12 @@ class TicketTimelineWidget extends StatelessWidget {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: isActive ? AppTheme.snappPrimary : Colors.grey[200],
+              color: isActive ? activeColor : Colors.grey[200],
               shape: BoxShape.circle,
               boxShadow: isCurrent
                   ? [
                       BoxShadow(
-                        color: AppTheme.snappPrimary.withValues(alpha: 0.4),
+                        color: activeColor.withValues(alpha: 0.4),
                         blurRadius: 10,
                         spreadRadius: 2,
                       ),
@@ -98,7 +104,11 @@ class TicketTimelineWidget extends StatelessWidget {
             ),
             child: Center(
               child: isActive
-                  ? const Icon(Icons.check, color: Colors.white, size: 18)
+                  ? Icon(
+                      isError ? Icons.close : Icons.check,
+                      color: Colors.white,
+                      size: 18,
+                    )
                   : Text(
                       '$step',
                       style: TextStyle(
@@ -114,7 +124,9 @@ class TicketTimelineWidget extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-              color: isActive ? AppTheme.snappDark : Colors.grey,
+              color: isActive
+                  ? (isError ? Colors.red : AppTheme.snappDark)
+                  : Colors.grey,
             ),
             textAlign: TextAlign.center,
           ),
@@ -123,12 +135,14 @@ class TicketTimelineWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildConnector(bool isActive) {
+  Widget _buildConnector(bool isActive, bool isError) {
     return Expanded(
       child: Container(
         height: 2,
-        color: isActive ? AppTheme.snappPrimary : Colors.grey[200],
-        margin: const EdgeInsets.only(bottom: 20), // Align with circles
+        color: isActive
+            ? (isError ? Colors.red.shade300 : AppTheme.snappPrimary)
+            : Colors.grey[200],
+        margin: const EdgeInsets.only(bottom: 20),
       ),
     );
   }

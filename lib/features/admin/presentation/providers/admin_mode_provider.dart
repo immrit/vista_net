@@ -1,9 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../data/admin_constants.dart';
+import '../../../../services/api_client.dart';
 
-/// Tracks whether the user is viewing in admin mode or client mode
-/// Only admin users can toggle this
 final adminModeProvider = StateNotifierProvider<AdminModeNotifier, bool>((ref) {
   return AdminModeNotifier();
 });
@@ -11,33 +8,38 @@ final adminModeProvider = StateNotifierProvider<AdminModeNotifier, bool>((ref) {
 class AdminModeNotifier extends StateNotifier<bool> {
   AdminModeNotifier() : super(_shouldStartInAdminMode());
 
-  /// Check if current user is admin and should start in admin mode
   static bool _shouldStartInAdminMode() {
-    final user = Supabase.instance.client.auth.currentUser;
-    return AdminConstants.isAdmin(user?.id);
+    final api = ApiClient();
+    return api.currentUserRole == 'admin';
   }
 
-  /// Check if current user is admin
   bool get isAdmin {
-    final user = Supabase.instance.client.auth.currentUser;
-    return AdminConstants.isAdmin(user?.id);
+    final api = ApiClient();
+    return api.currentUserRole == 'admin';
   }
 
-  /// Toggle between admin and client mode
-  void toggleMode() {
-    if (isAdmin) {
-      state = !state;
+  void syncWithRole() {
+    if (!isAdmin) {
+      state = false;
+    } else {
+      state = true;
     }
   }
 
-  /// Switch to admin mode (only if admin)
+  void toggleMode() {
+    if (isAdmin) {
+      state = !state;
+    } else {
+      state = false;
+    }
+  }
+
   void switchToAdmin() {
     if (isAdmin) {
       state = true;
     }
   }
 
-  /// Switch to client mode
   void switchToClient() {
     state = false;
   }

@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/service_model.dart';
+import 'api_client.dart';
 import 'bazaar_payment_platform.dart';
 import '../config/payment_config.dart';
 
@@ -23,8 +23,7 @@ class ServicePaymentService {
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
 
-  // Supabase client
-  final SupabaseClient _supabase = Supabase.instance.client;
+  final ApiClient _api = ApiClient();
 
   // Native Platform Interface
   final BazaarPaymentPlatform _bazaarPlatform = BazaarPaymentPlatform.instance;
@@ -86,13 +85,8 @@ class ServicePaymentService {
         }
       }
 
-      // Check if service is already paid locally
-      if (_paidServices.contains(service.id)) {
-        return ServicePaymentResponse.error('Service already paid');
-      }
-
+      // Paid services are consumable per request; allow repeat purchases.
       // Determine SKU
-      // Use dynamic SKU from service definition
       final sku = service.bazaarSku;
 
       if (sku == null || sku.isEmpty) {
@@ -144,7 +138,10 @@ class ServicePaymentService {
 
         final response = ServicePaymentResponse.success(
           'Service payment completed successfully',
-          data: purchaseResult,
+          data: {
+            ...purchaseResult,
+            'paymentId': paymentId,
+          },
         );
         _paymentController.add(response);
         return response;
@@ -164,84 +161,57 @@ class ServicePaymentService {
     }
   }
 
-  /// Create payment record in Supabase (RPC)
   Future<String?> _createPaymentRecord(Service service, String sku) async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) throw Exception('User not authenticated');
-
-      final response = await _supabase.rpc(
-        'create_service_payment',
-        params: {
-          'p_user_id': user.id,
-          'p_service_id': service.id,
-          'p_service_title': service.title,
-          'p_amount': service.costAmount,
-          'p_product_id': sku,
-          'p_metadata': {
+      final res = await _api.post(
+        'payments/service/create',
+        body: {
+          'service_id': service.id,
+          'amount': service.costAmount,
+          'product_id': sku,
+          'metadata': {
             'service_description': service.description,
             'processing_time_days': service.processingTimeDays,
             'client_os': 'android',
           },
         },
       );
-
-      return response.toString();
+      return res['payment_id']?.toString();
     } catch (e) {
       debugPrint('Error creating payment record: $e');
       return null;
     }
   }
 
-  /// Verify and Confirm payment using Edge Function
   Future<bool> _verifyAndConfirmPayment(
     String paymentId,
     String purchaseToken,
     String productId,
   ) async {
     try {
-      final response = await _supabase.functions.invoke(
-        'verify-bazaar-payment',
+      final res = await _api.post(
+        'payments/service/verify-bazaar',
         body: {
           'payment_id': paymentId,
           'purchase_token': purchaseToken,
           'product_id': productId,
-          // 'package_name': 'ir.immrit.vista_net', // Optional, defaults in function
         },
       );
-
-      if (response.status == 200) {
-        final data = response.data;
-        return data['success'] == true;
-      }
-      return false;
+      return res['success'] == true;
     } catch (e) {
       debugPrint('Error verifying payment: $e');
       return false;
     }
   }
 
-  /// Mark payment as failed in Supabase
   Future<void> _markPaymentFailed(String paymentId) async {
-    try {
-      await _supabase
-          .from('service_payments')
-          .update({
-            'payment_status': 'failed',
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', paymentId);
-    } catch (e) {
-      debugPrint('Error marking payment as failed: $e');
-    }
+    // Server handles failure states on invalid purchase verification
   }
 
-  /// Check if a service is paid (from local cache)
   bool isServicePaid(String serviceId) {
     return _paidServices.contains(serviceId);
   }
 
-  /// Get payment status for a service
   ServicePaymentStatus getServicePaymentStatus(String serviceId) {
     if (_paidServices.contains(serviceId)) {
       return ServicePaymentStatus.paid;
@@ -249,22 +219,25 @@ class ServicePaymentService {
     return ServicePaymentStatus.unpaid;
   }
 
-  /// Get user's payment history
   Future<List<ServicePaymentInfo>> getUserPaymentHistory() async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) return [];
-
-      final response = await _supabase
-          .from('service_payments')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', ascending: false);
-
-      return (response as List)
+      final res = await _api.get('payments/service/paid');
+      final payments = res['payments'] as List?;
+      if (payments != null && payments.isNotEmpty) {
+        return payments
+            .whereType<Map<String, dynamic>>()
+            .map(ServicePaymentInfo.fromJson)
+            .toList();
+      }
+      final ids = ((res['service_ids'] as List?) ?? []).cast<String>();
+      return ids
           .map(
-            (json) =>
-                ServicePaymentInfo.fromJson(Map<String, dynamic>.from(json)),
+            (id) => ServicePaymentInfo(
+              serviceId: id,
+              serviceTitle: 'خدمت',
+              amount: 0,
+              status: ServicePaymentStatus.paid,
+            ),
           )
           .toList();
     } catch (e) {
@@ -273,30 +246,13 @@ class ServicePaymentService {
     }
   }
 
-  /// Sync local cache with database
   Future<void> _syncWithDatabase() async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) return;
-
-      // Get all paid services from database
-      final response = await _supabase.rpc(
-        'check_service_payment_status',
-        // NOTE: This rpc check is one-by-one in the schema example.
-        // Better to just query table for all 'paid'
-      );
-
-      // Since current RPC is for single check, let's use direct query
-      final paidResponse = await _supabase
-          .from('service_payments')
-          .select('service_id')
-          .eq('user_id', user.id)
-          .eq('payment_status', 'paid');
-
-      final paidServicesFromDb = (paidResponse as List)
-          .map((json) => json['service_id'] as String)
+      if (!_api.isAuthenticated) return;
+      final res = await _api.get('payments/service/paid');
+      final paidServicesFromDb = ((res['service_ids'] as List?) ?? [])
+          .map((e) => e.toString())
           .toList();
-
       _paidServices = paidServicesFromDb;
       await _savePaidServices();
     } catch (e) {

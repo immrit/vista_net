@@ -39,22 +39,24 @@ class ServiceField {
 
   factory ServiceField.fromJson(Map<String, dynamic> json) {
     return ServiceField(
-      id: json['id'],
-      serviceId: json['service_id'],
-      fieldName: json['field_name'],
-      fieldLabel: json['field_label'],
+      id: (json['id'] ?? '').toString(),
+      serviceId: (json['service_id'] ?? '').toString(),
+      fieldName: (json['field_name'] ?? '').toString(),
+      fieldLabel: (json['field_label'] ?? '').toString(),
       fieldType: FieldType.values.firstWhere(
         (e) => e.toString().split('.').last == json['field_type'],
         orElse: () => FieldType.text,
       ),
       isRequired: json['is_required'] ?? false,
-      placeholder: json['placeholder'],
-      validationRules: Map<String, dynamic>.from(
-        json['validation_rules'] ?? {},
-      ),
-      options: List<dynamic>.from(json['options'] ?? []),
-      sortOrder: json['sort_order'] ?? 0,
-      createdAt: DateTime.parse(json['created_at']),
+      placeholder: json['placeholder']?.toString(),
+      validationRules: json['validation_rules'] is Map
+          ? Map<String, dynamic>.from(json['validation_rules'] as Map)
+          : {},
+      options: List<dynamic>.from(json['options'] ?? const []),
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      createdAt:
+          DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.now(),
     );
   }
 

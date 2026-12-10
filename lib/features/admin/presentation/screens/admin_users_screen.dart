@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/api_client.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../wallet/presentation/providers/wallet_provider.dart';
 
 class AdminUsersScreen extends ConsumerStatefulWidget {
@@ -25,16 +26,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
   Future<void> _loadUsers() async {
     try {
-      final supabase = Supabase.instance.client;
-
-      final response = await supabase
-          .from('profiles')
-          .select('*')
-          .order('created_at', ascending: false);
-
+      final res = await ApiClient().get('admin/users');
       if (mounted) {
         setState(() {
-          _users = List<Map<String, dynamic>>.from(response);
+          _users = List<Map<String, dynamic>>.from(
+            (res['users'] as List?) ?? [],
+          );
           _loading = false;
         });
       }
@@ -46,7 +43,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
   List<Map<String, dynamic>> get _filteredUsers {
     if (_searchQuery.isEmpty) return _users;
-    final query = _searchQuery.toLowerCase();
+    final query = PersianUtils.toEnglishDigits(_searchQuery.trim().toLowerCase());
     return _users.where((u) {
       final name = (u['full_name'] ?? '').toString().toLowerCase();
       final phone = (u['phone_number'] ?? '').toString();

@@ -1,76 +1,61 @@
 import 'dart:io';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:mime/mime.dart';
+import '../../../../services/api_client.dart';
 import '../models/ticket_message.dart';
-import '../../../../services/arvan_s3_service.dart';
 
 class ChatRepository {
-  final SupabaseClient _supabase;
+  final ApiClient _api = ApiClient();
 
-  ChatRepository(this._supabase);
-
-  // Stream of messages for a specific ticket
-  Stream<List<TicketMessage>> getMessages(String ticketId) {
-    return _supabase
-        .from('ticket_messages')
-        .stream(primaryKey: ['id'])
-        .eq('ticket_id', ticketId)
-        .order('created_at')
-        .map(
-          (data) => data.map((json) => TicketMessage.fromJson(json)).toList(),
-        );
+  Stream<List<TicketMessage>> getMessages(String ticketId) async* {
+    while (true) {
+      try {
+        final res = await _api.get('tickets/$ticketId/messages');
+        final list = (res['messages'] as List?) ?? [];
+        yield list
+            .map((json) => TicketMessage.fromJson(json as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+      await Future.delayed(const Duration(seconds: 4));
+    }
   }
 
-  // Send a text message
   Future<void> sendMessage({
     required String ticketId,
     required String message,
     required String senderId,
     bool isAdmin = false,
   }) async {
-    // Check for Super Admin
-    final isSuperAdmin = senderId == '26fc3140-8611-4fa0-985a-f6b3bce7148c';
-
-    await _supabase.from('ticket_messages').insert({
-      'ticket_id': ticketId,
-      'sender_id': senderId,
-      'content': message,
-      'type': 'text',
-      'is_admin': isAdmin || isSuperAdmin,
-      'created_at': DateTime.now().toIso8601String(),
-    });
+    final path = isAdmin ? 'admin/tickets/$ticketId/messages' : 'tickets/$ticketId/messages';
+    await _api.post(
+      path,
+      body: {'message': message, 'type': 'text'},
+    );
   }
 
-  // Send a file message (image, voice, etc.)
   Future<void> sendFileMessage({
     required String ticketId,
     required String senderId,
     required File file,
-    required String messageType, // 'image', 'voice', 'file'
+    required String messageType,
     String? caption,
   }) async {
-    try {
-      // 1. Upload file to ArvanCloud S3
-      final s3Service = ArvanCloudService();
-      final publicUrl = await s3Service.uploadFile(
-        file,
-        folder: 'chat_attachments/$ticketId',
-      );
+    final bytes = await file.readAsBytes();
+    final name = file.uri.pathSegments.last;
+    final contentType = lookupMimeType(name) ?? 'application/octet-stream';
+    final publicUrl = await _api.presignAndUpload(
+      bytes: bytes,
+      fileName: name,
+      contentType: contentType,
+      folder: 'chat_attachments/$ticketId',
+    );
 
-      // Check for Super Admin
-      final isSuperAdmin = senderId == '26fc3140-8611-4fa0-985a-f6b3bce7148c';
-
-      // 2. Insert message record
-      await _supabase.from('ticket_messages').insert({
-        'ticket_id': ticketId,
-        'sender_id': senderId,
-        'content': caption ?? '',
+    await _api.post(
+      'tickets/$ticketId/messages',
+      body: {
+        'message': caption ?? '',
         'type': messageType,
-        'is_admin': isSuperAdmin, // Default to false unless Super Admin
         'media_url': publicUrl,
-        'created_at': DateTime.now().toIso8601String(),
-      });
-    } catch (e) {
-      throw Exception('Error sending file message: $e');
-    }
+      },
+    );
   }
 }

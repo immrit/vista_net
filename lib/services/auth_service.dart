@@ -1,414 +1,260 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
-import '../config/supabase_config.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/session_model.dart';
+import '../utils/persian_utils.dart';
+import 'api_client.dart';
 import 'session_storage_service.dart';
 
 class AuthService {
-  static final SupabaseClient _supabase = SupabaseConfig.client;
+  static final ApiClient _api = ApiClient();
+  static const String _regTokenKey = 'pending_registration_token';
 
-  // Format phone number to international format (+98)
   String _formatPhoneNumber(String phone) {
-    String digits = phone.replaceAll(RegExp(r'\D'), '');
+    final ascii = PersianUtils.toEnglishDigits(phone);
+    final digits = ascii.replaceAll(RegExp(r'\D'), '');
     if (digits.startsWith('09')) {
-      return '+98${digits.substring(1)}'; // 0912 -> +98912
+      return '+98${digits.substring(1)}';
     }
-    if (digits.startsWith('98')) return '+$digits'; // 98912 -> +98912
+    if (digits.startsWith('98') && digits.length == 12) {
+      return '+$digits';
+    }
     if (digits.startsWith('9') && digits.length == 10) {
-      return '+98$digits'; // 912 -> +98912
+      return '+98$digits';
     }
-    return '+$digits'; // Fallback
+    return '+$digits';
   }
 
-  // Send verification code to phone number using Edge Function
   Future<Map<String, dynamic>> sendVerificationCode(String phoneNumber) async {
     final formattedPhone = _formatPhoneNumber(phoneNumber);
-    debugPrint(
-      '[Auth] Sending Code - Original: $phoneNumber -> Formatted: $formattedPhone',
-    );
-
-    Future<Map<String, dynamic>> invokeFunction(String name) async {
-      final response = await _supabase.functions.invoke(
-        name,
-        body: {'phone_number': formattedPhone},
-      );
-
-      if (response.data != null && response.data['success'] == true) {
-        return {
-          'success': true,
-          'message': response.data['message'] ?? 'کد تایید ارسال شد',
-          'rec_id': response.data['rec_id'],
-        };
-      }
-      final errorMessage = response.data?['error'] ?? 'خطا در ارسال کد تایید';
-      return {'success': false, 'message': errorMessage};
-    }
-
     try {
-      return await invokeFunction('OTP');
+      final data = await _api.post(
+        'auth/send-otp',
+        body: {'phone_number': formattedPhone},
+        auth: false,
+      );
+      return {
+        'success': data['success'] == true,
+        'message': data['message'] ?? 'کد تایید ارسال شد',
+        if (data['debug_code'] != null) 'debug_code': data['debug_code'],
+      };
     } catch (e) {
       debugPrint('[Auth] Error in sendVerificationCode: $e');
-
-      // If JWT expired, clear stale session and retry
-      if (e.toString().contains('JWT') || e.toString().contains('401')) {
-        debugPrint('[Auth] 🔄 JWT expired, clearing session and retrying...');
-        await _supabase.auth.signOut();
-        await SessionStorageService.clearSession();
-
-        // Retry after clearing session
-        try {
-          return await invokeFunction('OTP');
-        } catch (retryError) {
-          debugPrint('[Auth] Retry failed: $retryError');
-        }
-      }
-
-      return {'success': false, 'message': 'خطا در ارسال کد تایید'};
+      return {'success': false, 'message': e.toString()};
     }
   }
 
-  // Recover session on app start - UPDATED TO USE HIVE
   Future<Map<String, dynamic>?> recoverSession() async {
     try {
-      // First try to get from Hive (offline-first)
-      final storedSession = await SessionStorageService.getSession();
-      if (storedSession != null && storedSession.isLoggedIn) {
-        debugPrint('[Auth] 🔄 Found stored session: ${storedSession.userId}');
-
-        // Validate with Supabase if online
-        final user = _supabase.auth.currentUser;
-        if (user != null) {
-          // Try fetching fresh profile
-          final profile = await _supabase
-              .from('profiles')
-              .select('id, phone_number, full_name, is_verified')
-              .eq('id', user.id)
-              .maybeSingle();
-
-          if (profile != null) {
-            // Update stored session with fresh data
+      await _api.init();
+      if (_api.isAuthenticated) {
+        try {
+          final res = await _api.get('auth/me');
+          final user = res['user'] as Map<String, dynamic>?;
+          if (user != null) {
+            await _api.updateCachedUser(user);
             await _saveUserSession(
-              profile['id'],
-              profile['phone_number'],
-              profile['full_name'] ?? '',
+              user['id'].toString(),
+              user['phone_number'].toString(),
+              user['full_name']?.toString() ?? '',
             );
-            return profile;
+            return user;
           }
+        } catch (e) {
+          debugPrint('[Auth] Online me check failed, checking offline cache: $e');
         }
+      }
 
-        // Return stored session as fallback (offline mode)
+      final storedSession = await SessionStorageService.getSession();
+      if (storedSession != null && storedSession.isLoggedIn && _api.isAuthenticated) {
         return {
           'id': storedSession.userId,
           'phone_number': storedSession.phoneNumber,
           'full_name': storedSession.fullName,
+          if (_api.currentUserRole != null) 'role': _api.currentUserRole,
         };
       }
-
-      // No stored session, check Supabase directly
-      final user = _supabase.auth.currentUser;
-      if (user == null) return null;
-
-      debugPrint('[Auth] 🔄 Recovering session for user: ${user.id}');
-      final profileById = await _supabase
-          .from('profiles')
-          .select('id, phone_number, full_name, is_verified')
-          .eq('id', user.id)
-          .maybeSingle();
-
-      if (profileById != null) {
-        await _saveUserSession(
-          profileById['id'],
-          profileById['phone_number'],
-          profileById['full_name'] ?? '',
-        );
-        return profileById;
+      if (!_api.isAuthenticated) {
+        await SessionStorageService.clearSession();
       }
-
-      return await getUserProfileByPhone(
-        user.userMetadata?['phone_number'] ??
-            _formatPhoneNumber(user.phone ?? ''),
-      );
+      return null;
     } catch (e) {
       debugPrint('[Auth] Error recovering session: $e');
-      // Try offline session as last resort
-      final storedSession = await SessionStorageService.getSession();
-      if (storedSession != null && storedSession.isLoggedIn) {
-        return {
-          'id': storedSession.userId,
-          'phone_number': storedSession.phoneNumber,
-          'full_name': storedSession.fullName,
-        };
-      }
       return null;
     }
   }
 
-  // Verify phone number with OTP
   Future<Map<String, dynamic>> verifyPhoneNumber(
     String phoneNumber,
     String code,
   ) async {
     final formattedPhone = _formatPhoneNumber(phoneNumber);
-    debugPrint('[Auth] 🔐 Verifying OTP for: $formattedPhone');
-
+    final normalizedCode = PersianUtils.toEnglishDigits(code).trim();
     try {
-      final response = await _supabase.functions.invoke(
-        'verify-otp',
-        body: {'phone': formattedPhone, 'code': code},
+      final data = await _api.post(
+        'auth/verify-otp',
+        body: {'phone_number': formattedPhone, 'code': normalizedCode},
+        auth: false,
       );
 
-      final data = response.data;
-
-      if (data != null && data['success'] == true && data['session'] != null) {
-        final session = data['session'];
-        await _supabase.auth.setSession(session['refresh_token']);
-        debugPrint('[Auth] ✅ Session set successfully');
-
-        await _completeRegistrationProfileIfNeeded();
-
-        final user = _supabase.auth.currentUser;
-        if (user != null) {
-          final profile = await getUserProfileByPhone(formattedPhone);
-          if (profile != null) {
-            await _saveUserSession(
-              user.id,
-              formattedPhone,
-              profile['full_name'] ?? 'کاربر',
-            );
-          }
-        }
-
-        return {'success': true, 'message': 'ورود موفقیت‌آمیز'};
-      } else {
+      if (data['needs_registration'] == true) {
+        final regToken = data['registration_token']?.toString() ?? '';
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_regTokenKey, regToken);
         return {
-          'success': false,
-          'message': data?['error'] ?? 'کد تایید نامعتبر است',
+          'success': true,
+          'needs_registration': true,
+          'registration_token': regToken,
         };
       }
-    } catch (e) {
-      debugPrint('[Auth] ❌ Error verifying OTP: $e');
-      return {'success': false, 'message': 'خطا در تایید شماره موبایل'};
-    }
-  }
 
-  // Helper to create/update profile
-  Future<void> _completeRegistrationProfileIfNeeded() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final pendingName = prefs.getString('temp_reg_fullname');
-      final pendingNationalId = prefs.getString('temp_reg_national_id');
-
-      if (pendingName != null) {
-        final user = _supabase.auth.currentUser;
-        if (user != null) {
-          debugPrint('[Auth] 👤 Creating profile for user: ${user.id}');
-
-          final phone =
-              user.userMetadata?['phone_number'] ??
-              _formatPhoneNumber(user.phone ?? '');
-
-          await _supabase.from('profiles').upsert({
-            'id': user.id,
-            'full_name': pendingName,
-            'national_id': pendingNationalId,
-            'phone_number': phone,
-            'is_verified': true,
-            'updated_at': DateTime.now().toIso8601String(),
-          });
-
-          debugPrint('[Auth] ✨ Profile created successfully!');
-
-          await prefs.remove('temp_reg_fullname');
-          await prefs.remove('temp_reg_national_id');
-        }
+      final session = data['session'] as Map<String, dynamic>?;
+      final user = data['user'] as Map<String, dynamic>?;
+      if (session != null && user != null) {
+        await _api.saveSession(
+          accessToken: session['access_token'].toString(),
+          refreshToken: session['refresh_token'].toString(),
+          user: user,
+        );
+        await _saveUserSession(
+          user['id'].toString(),
+          user['phone_number'].toString(),
+          user['full_name']?.toString() ?? 'کاربر',
+        );
+        return {
+          'success': true,
+          'needs_registration': false,
+          'user': user,
+        };
       }
+
+      return {'success': false, 'message': 'پاسخ نامعتبر از سرور'};
     } catch (e) {
-      debugPrint('[Auth] ❌ Failed to update profile: $e');
+      debugPrint('[Auth] Error verifying OTP: $e');
+      return {'success': false, 'message': e.toString()};
     }
   }
 
-  // Check if user exists
-  Future<bool> checkUserExists(String phoneNumber) async {
-    try {
-      final formattedPhone = _formatPhoneNumber(phoneNumber);
-      final result = await _supabase
-          .from('profiles')
-          .select('id')
-          .eq('phone_number', formattedPhone)
-          .maybeSingle();
-
-      return result != null;
-    } catch (e) {
-      debugPrint('[Auth] Error checking user existence: $e');
-      return false;
-    }
-  }
-
-  // Register user
   Future<Map<String, dynamic>> registerUser(
     String phoneNumber,
     String fullName, {
     String? nationalId,
     DateTime? birthDate,
   }) async {
+    final formattedPhone = _formatPhoneNumber(phoneNumber);
     try {
-      debugPrint('[Auth] 📝 Starting Registration Flow for $phoneNumber');
-
-      // Save details temporarily
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('temp_reg_fullname', fullName);
-      if (nationalId != null) {
-        await prefs.setString('temp_reg_national_id', nationalId);
-      }
-      await prefs.reload();
-      debugPrint('[Auth] 💾 Temp data saved: $fullName');
+      final regToken = prefs.getString(_regTokenKey) ?? '';
 
-      final formattedPhone = _formatPhoneNumber(phoneNumber);
-      return await sendVerificationCode(formattedPhone);
-    } catch (e) {
-      debugPrint('[Auth] ❌ Error in registerUser: $e');
-      return {'success': false, 'message': 'خطا در شروع فرآیند ثبت‌نام'};
-    }
-  }
-
-  // Get current user - UPDATED TO USE HIVE
-  Future<Map<String, dynamic>?> getCurrentUser() async {
-    try {
-      final session = await SessionStorageService.getSession();
-      if (session == null || !session.isLoggedIn) {
-        return null;
-      }
-
-      return {
-        'id': session.userId,
-        'phone_number': session.phoneNumber,
-        'full_name': session.fullName,
-      };
-    } catch (e) {
-      debugPrint('[Auth] Error getting current user: $e');
-      return null;
-    }
-  }
-
-  // Check if user is authenticated - UPDATED TO USE HIVE
-  Future<bool> isAuthenticated() async {
-    try {
-      final session = await SessionStorageService.getSession();
-      return session?.isLoggedIn ?? false;
-    } catch (e) {
-      debugPrint('[Auth] Error checking authentication: $e');
-      return false;
-    }
-  }
-
-  // Sign out - UPDATED TO CLEAR HIVE
-  Future<void> signOut() async {
-    try {
-      // 1. Clear Supabase Session
-      await _supabase.auth.signOut();
-
-      // 2. Clear Hive Session
-      await SessionStorageService.clearSession();
-
-      // 3. Clear SharedPreferences (for temp data)
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-
-      debugPrint('[Auth] ✅ User signed out completely');
-    } catch (e) {
-      debugPrint('[Auth] Error signing out: $e');
-    }
-  }
-
-  // Get user profile
-  Future<Map<String, dynamic>?> getUserProfile() async {
-    try {
-      return await getCurrentUser();
-    } catch (e) {
-      debugPrint('[Auth] Error getting user profile: $e');
-      return null;
-    }
-  }
-
-  // Get user profile by phone number
-  Future<Map<String, dynamic>?> getUserProfileByPhone(
-    String phoneNumber,
-  ) async {
-    try {
-      final formattedPhone = _formatPhoneNumber(phoneNumber);
-      final result = await _supabase
-          .from('profiles')
-          .select('id, phone_number, full_name, is_verified')
-          .eq('phone_number', formattedPhone)
-          .maybeSingle();
-
-      if (result == null) return null;
-
-      await _saveUserSession(
-        result['id'],
-        result['phone_number'],
-        result['full_name'],
+      final data = await _api.post(
+        'auth/register',
+        body: {
+          'phone_number': formattedPhone,
+          'full_name': fullName.trim(),
+          if (nationalId != null && nationalId.isNotEmpty)
+            'national_id': PersianUtils.toEnglishDigits(nationalId.trim()),
+          if (birthDate != null)
+            'birth_date': birthDate.toIso8601String().split('T').first,
+          'registration_token': regToken,
+        },
+        auth: false,
       );
-      return result;
+
+      await prefs.remove(_regTokenKey);
+      final session = data['session'] as Map<String, dynamic>?;
+      final user = data['user'] as Map<String, dynamic>?;
+      if (session != null && user != null) {
+        await _api.saveSession(
+          accessToken: session['access_token'].toString(),
+          refreshToken: session['refresh_token'].toString(),
+          user: user,
+        );
+        await _saveUserSession(
+          user['id'].toString(),
+          user['phone_number'].toString(),
+          user['full_name']?.toString() ?? fullName,
+        );
+        return {'success': true, 'user': user, 'user_id': user['id'].toString()};
+      }
+      return {'success': false, 'message': 'خطا در ثبت‌نام'};
     } catch (e) {
-      debugPrint('[Auth] Error getting user profile by phone: $e');
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>?> getCurrentUserProfile() async {
+    if (_api.currentUser != null) return _api.currentUser;
+    try {
+      final res = await _api.get('auth/me');
+      final user = res['user'] as Map<String, dynamic>?;
+      if (user != null) {
+        await _api.updateCachedUser(user);
+      }
+      return user;
+    } catch (_) {
       return null;
     }
   }
 
-  // Save user session to Hive - UPDATED
+  Future<Map<String, dynamic>?> getUserProfileByPhone(String phoneNumber) async {
+    return getCurrentUserProfile();
+  }
+
+  Future<Map<String, dynamic>> updateProfile({
+    String? fullName,
+    String? nationalId,
+    DateTime? birthDate,
+  }) async {
+    try {
+      final res = await _api.patch(
+        'auth/me',
+        body: {
+          if (fullName != null) 'full_name': fullName.trim(),
+          if (nationalId != null) 'national_id': nationalId.trim(),
+          if (birthDate != null) 'birth_date': birthDate.toIso8601String().split('T').first,
+        },
+      );
+      final user = res['user'] as Map<String, dynamic>?;
+      if (user != null) {
+        await _api.updateCachedUser(user);
+        await _saveUserSession(
+          user['id'].toString(),
+          user['phone_number'].toString(),
+          user['full_name']?.toString() ?? '',
+        );
+      }
+      return {'success': true, 'user': user};
+    } catch (e) {
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
   Future<void> _saveUserSession(
     String userId,
     String phoneNumber,
     String fullName,
   ) async {
-    try {
-      final session = UserSession(
-        id: 'main_session',
-        userId: userId,
-        phoneNumber: phoneNumber,
-        fullName: fullName,
-        isLoggedIn: true,
-        lastLoginAt: DateTime.now(),
-      );
-
-      await SessionStorageService.saveSession(session);
-      debugPrint('[Auth] ✅ Session saved to Hive');
-    } catch (e) {
-      debugPrint('[Auth] Error saving user session: $e');
-    }
+    final session = UserSession(
+      id: userId,
+      userId: userId,
+      phoneNumber: phoneNumber,
+      fullName: fullName,
+      lastLoginAt: DateTime.now(),
+      isLoggedIn: true,
+    );
+    await SessionStorageService.saveSession(session);
   }
 
-  // Update user profile
-  Future<Map<String, dynamic>> updateProfile({String? fullName}) async {
+  Future<void> signOut() async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) {
-        return {'success': false, 'message': 'کاربر وارد نشده است'};
-      }
-
-      final updates = <String, dynamic>{
-        'updated_at': DateTime.now().toIso8601String(),
-      };
-      if (fullName != null) updates['full_name'] = fullName;
-
-      await _supabase.from('profiles').update(updates).eq('id', user.id);
-
-      // Update local session
-      final currentSession = await SessionStorageService.getSession();
-      if (currentSession != null) {
-        await _saveUserSession(
-          currentSession.userId ?? '',
-          currentSession.phoneNumber ?? '',
-          fullName ?? currentSession.fullName ?? '',
+      if (_api.refreshToken != null) {
+        await _api.post(
+          'auth/logout',
+          body: {'refresh_token': _api.refreshToken},
+          auth: false,
         );
       }
-
-      return {'success': true, 'message': 'پروفایل با موفقیت بروز شد'};
-    } catch (e) {
-      debugPrint('[Auth] Error updating profile: $e');
-      return {'success': false, 'message': 'خطا در بروزرسانی پروفایل'};
-    }
+    } catch (_) {}
+    await _api.clearSession();
+    await SessionStorageService.clearSession();
   }
 }

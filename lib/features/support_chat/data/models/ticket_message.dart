@@ -22,16 +22,23 @@ class TicketMessage {
   });
 
   factory TicketMessage.fromJson(Map<String, dynamic> json) {
+    final bool isAdmin = json.containsKey('is_admin')
+        ? (json['is_admin'] ?? false)
+        : !(json['is_from_user'] ?? true);
     return TicketMessage(
-      id: json['id'] ?? '',
-      ticketId: json['ticket_id'] ?? '',
-      senderId: json['sender_id'] ?? '',
-      content: json['content'] ?? '',
-      type: json['type'] ?? 'text',
-      createdAt: DateTime.tryParse(json['created_at'] ?? '') ?? DateTime.now(),
-      isAdmin: json['is_admin'] ?? false,
-      mediaUrl: json['media_url'],
-      metadata: json['metadata'],
+      id: (json['id'] ?? '').toString(),
+      ticketId: (json['ticket_id'] ?? '').toString(),
+      senderId: (json['sender_id'] ?? '').toString(),
+      content: (json['content'] ?? json['message'] ?? '').toString(),
+      type: (json['type'] ?? 'text').toString(),
+      createdAt:
+          DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.now(),
+      isAdmin: isAdmin,
+      mediaUrl: json['media_url']?.toString(),
+      metadata: json['metadata'] is Map<String, dynamic>
+          ? json['metadata'] as Map<String, dynamic>
+          : null,
     );
   }
 

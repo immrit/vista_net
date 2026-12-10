@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../config/app_theme.dart';
 import '../services/chat_service.dart';
+import '../utils/persian_utils.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
+import '../features/service_requests/presentation/providers/my_tickets_provider.dart';
 import '../features/wallet/presentation/providers/wallet_provider.dart';
 
 class HamburgerMenu extends ConsumerStatefulWidget {
@@ -42,7 +43,7 @@ class _HamburgerMenuState extends ConsumerState<HamburgerMenu> {
     final walletState = ref.watch(walletProvider);
     final phone = user?['phone_number'] ?? 'کاربر مهمان';
     final name = user?['full_name'] as String? ?? 'کاربر گرامی';
-    final balance = NumberFormat('#,###').format(walletState.balance);
+    final balance = PersianUtils.formatToman(walletState.balance, withSuffix: false);
 
     return Drawer(
       backgroundColor:
@@ -284,8 +285,8 @@ class _HamburgerMenuState extends ConsumerState<HamburgerMenu> {
                   )
                 else
                   Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
+                    Icons.chevron_left_rounded,
+                    size: 18,
                     color: Colors.grey[400],
                   ),
               ],
@@ -392,6 +393,8 @@ class _HamburgerMenuState extends ConsumerState<HamburgerMenu> {
               Navigator.pop(context);
               Navigator.pop(context); // Close Drawer
               await ref.read(authProvider.notifier).signOut();
+              ref.invalidate(myTicketsProvider);
+              ref.invalidate(walletProvider);
             },
             child: const Text(
               'خروج',

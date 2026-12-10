@@ -1,17 +1,13 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../services/auth_service.dart';
-
-// ============================================================
-// Auth State Model
-// ============================================================
+import '../../../admin/presentation/providers/admin_mode_provider.dart';
 
 enum AuthStatus {
-  initial, // هنوز چک نشده
-  unauthenticated, // لاگین نشده
-  authenticated, // لاگین شده
-  needsRegistration, // کاربر پیدا نشد - ثبت‌نام لازم است
+  initial,
+  unauthenticated,
+  authenticated,
+  needsRegistration,
 }
 
 class AuthState {
@@ -19,16 +15,24 @@ class AuthState {
   final String? userId;
   final String? phoneNumber;
   final String? fullName;
+  final String? nationalId;
+  final DateTime? birthDate;
+  final String? role;
   final bool isLoading;
   final String? error;
+  final String? debugOtpCode;
 
   const AuthState({
     this.status = AuthStatus.initial,
     this.userId,
     this.phoneNumber,
     this.fullName,
+    this.nationalId,
+    this.birthDate,
+    this.role,
     this.isLoading = false,
     this.error,
+    this.debugOtpCode,
   });
 
   bool get isLoggedIn => status == AuthStatus.authenticated;
@@ -38,32 +42,36 @@ class AuthState {
     String? userId,
     String? phoneNumber,
     String? fullName,
+    String? nationalId,
+    DateTime? birthDate,
+    String? role,
     bool? isLoading,
     String? error,
+    String? debugOtpCode,
   }) {
     return AuthState(
       status: status ?? this.status,
       userId: userId ?? this.userId,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       fullName: fullName ?? this.fullName,
+      nationalId: nationalId ?? this.nationalId,
+      birthDate: birthDate ?? this.birthDate,
+      role: role ?? this.role,
       isLoading: isLoading ?? this.isLoading,
       error: error,
+      debugOtpCode: debugOtpCode ?? this.debugOtpCode,
     );
   }
 }
 
-// ============================================================
-// Auth Notifier (StateNotifier)
-// ============================================================
-
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthService _authService;
+  final Ref _ref;
 
-  AuthNotifier(this._authService) : super(const AuthState()) {
+  AuthNotifier(this._authService, this._ref) : super(const AuthState()) {
     _checkAuthStatus();
   }
 
-  // Check if user is already logged in (Auto-login on app start)
   Future<void> _checkAuthStatus() async {
     state = state.copyWith(isLoading: true);
     try {
@@ -72,38 +80,47 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = state.copyWith(
           isLoading: false,
           status: AuthStatus.authenticated,
-          userId: userProfile['id'],
-          phoneNumber: userProfile['phone_number'],
-          fullName: userProfile['full_name'],
+          userId: userProfile['id']?.toString(),
+          phoneNumber: userProfile['phone_number']?.toString(),
+          fullName: userProfile['full_name']?.toString(),
+          nationalId: userProfile['national_id']?.toString(),
+          birthDate: userProfile['birth_date'] != null
+              ? DateTime.tryParse(userProfile['birth_date'].toString())
+              : null,
+          role: userProfile['role']?.toString(),
         );
+        _ref.read(adminModeProvider.notifier).syncWithRole();
       } else {
         state = state.copyWith(
           isLoading: false,
           status: AuthStatus.unauthenticated,
         );
+        _ref.read(adminModeProvider.notifier).switchToClient();
       }
-    } catch (e) {
+    } catch (_) {
       state = state.copyWith(
         isLoading: false,
         status: AuthStatus.unauthenticated,
       );
+      _ref.read(adminModeProvider.notifier).switchToClient();
     }
   }
 
-  // Send OTP to phone number
   Future<bool> sendOtp(String phoneNumber) async {
-    state = state.copyWith(isLoading: true, error: null);
-
+    state = state.copyWith(isLoading: true, error: null, debugOtpCode: null);
     try {
       final result = await _authService.sendVerificationCode(phoneNumber);
-
       if (result['success'] == true) {
-        state = state.copyWith(isLoading: false, phoneNumber: phoneNumber);
+        state = state.copyWith(
+          isLoading: false,
+          phoneNumber: phoneNumber,
+          debugOtpCode: result['debug_code']?.toString(),
+        );
         return true;
       } else {
         state = state.copyWith(
           isLoading: false,
-          error: result['message'] ?? 'خطا در ارسال کد',
+          error: result['message']?.toString() ?? 'خطا در ارسال کد',
         );
         return false;
       }
@@ -113,49 +130,49 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  // Verify OTP code
-  // Returns: 'success' | 'user_not_found' | 'error'
   Future<String> verifyOtp(String phoneNumber, String code) async {
     state = state.copyWith(isLoading: true, error: null);
-
     try {
       final result = await _authService.verifyPhoneNumber(phoneNumber, code);
-
       if (result['success'] == true) {
-        // Verification successful - fetch fresh profile data
-        final userProfile = await _authService.getUserProfileByPhone(
-          phoneNumber,
-        );
-
-        if (userProfile != null) {
-          // User exists - log them in
+        if (result['needs_registration'] == true) {
+          state = state.copyWith(
+            status: AuthStatus.needsRegistration,
+            isLoading: false,
+            phoneNumber: phoneNumber,
+          );
+          return 'user_not_found';
+        }
+        final user = result['user'] as Map<String, dynamic>?;
+        if (user != null) {
           state = state.copyWith(
             status: AuthStatus.authenticated,
             isLoading: false,
-            userId: userProfile['id'],
-            phoneNumber: userProfile['phone_number'],
-            fullName: userProfile['full_name'],
+            userId: user['id']?.toString(),
+            phoneNumber: user['phone_number']?.toString(),
+            fullName: user['full_name']?.toString(),
+            nationalId: user['national_id']?.toString(),
+            birthDate: user['birth_date'] != null
+                ? DateTime.tryParse(user['birth_date'].toString())
+                : null,
+            role: user['role']?.toString(),
           );
+          _ref.read(adminModeProvider.notifier).syncWithRole();
           return 'success';
-        } else {
-          // Profile not found - Redirect to Registration
-          // This ensures we don't have users without profiles (orphan auth users)
-          return 'user_not_found';
         }
-      } else {
-        state = state.copyWith(
-          isLoading: false,
-          error: result['message'] ?? 'کد تایید نامعتبر است',
-        );
-        return 'error';
       }
+
+      state = state.copyWith(
+        isLoading: false,
+        error: result['message']?.toString() ?? 'کد تایید نامعتبر است',
+      );
+      return 'error';
     } catch (e) {
       state = state.copyWith(isLoading: false, error: 'خطا در تایید کد: $e');
       return 'error';
     }
   }
 
-  // Register new user
   Future<bool> register({
     required String fullName,
     String? nationalId,
@@ -165,9 +182,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(error: 'شماره موبایل موجود نیست');
       return false;
     }
-
     state = state.copyWith(isLoading: true, error: null);
-
     try {
       final result = await _authService.registerUser(
         state.phoneNumber!,
@@ -175,19 +190,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
         nationalId: nationalId,
         birthDate: birthDate,
       );
-
       if (result['success'] == true) {
+        final user = result['user'] as Map<String, dynamic>?;
         state = state.copyWith(
           status: AuthStatus.authenticated,
           isLoading: false,
-          userId: result['user_id'],
-          fullName: fullName,
+          userId: user?['id']?.toString() ?? result['user_id']?.toString(),
+          phoneNumber: user?['phone_number']?.toString() ?? state.phoneNumber,
+          fullName: user?['full_name']?.toString() ?? fullName,
+          nationalId: user?['national_id']?.toString() ?? nationalId,
+          birthDate: user?['birth_date'] != null
+              ? DateTime.tryParse(user!['birth_date'].toString())
+              : birthDate,
+          role: user?['role']?.toString(),
         );
+        _ref.read(adminModeProvider.notifier).syncWithRole();
         return true;
       } else {
         state = state.copyWith(
           isLoading: false,
-          error: result['message'] ?? 'خطا در ثبت‌نام',
+          error: result['message']?.toString() ?? 'خطا در ثبت‌نام',
         );
         return false;
       }
@@ -197,89 +219,85 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  // Sign out
   Future<void> signOut() async {
     state = state.copyWith(isLoading: true);
     await _authService.signOut();
+    _ref.read(adminModeProvider.notifier).switchToClient();
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
-  // Clear error
   void clearError() {
     state = state.copyWith(error: null);
   }
 
-  // Update profile
-  Future<void> updateProfile({String? fullName}) async {
-    state = state.copyWith(isLoading: true);
+  Future<bool> updateProfile({
+    String? fullName,
+    String? nationalId,
+    DateTime? birthDate,
+  }) async {
+    state = state.copyWith(isLoading: true, error: null);
     try {
-      final result = await _authService.updateProfile(fullName: fullName);
+      final result = await _authService.updateProfile(
+        fullName: fullName,
+        nationalId: nationalId,
+        birthDate: birthDate,
+      );
       if (result['success'] == true) {
+        final user = result['user'] as Map<String, dynamic>?;
         state = state.copyWith(
           isLoading: false,
-          fullName: fullName ?? state.fullName,
+          fullName: user?['full_name']?.toString() ?? fullName ?? state.fullName,
+          nationalId:
+              user?['national_id']?.toString() ?? nationalId ?? state.nationalId,
+          birthDate: user?['birth_date'] != null
+              ? DateTime.tryParse(user!['birth_date'].toString())
+              : (birthDate ?? state.birthDate),
         );
+        return true;
       } else {
-        state = state.copyWith(isLoading: false, error: result['message']);
+        state = state.copyWith(
+          isLoading: false,
+          error: result['message']?.toString(),
+        );
+        return false;
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'خطا: $e');
+      state = state.copyWith(isLoading: false, error: e.toString());
+      return false;
+    }
+  }
+
+  Future<void> refreshProfile() async {
+    final profile = await _authService.getCurrentUserProfile();
+    if (profile != null) {
+      state = state.copyWith(
+        userId: profile['id']?.toString(),
+        phoneNumber: profile['phone_number']?.toString(),
+        fullName: profile['full_name']?.toString(),
+        nationalId: profile['national_id']?.toString(),
+        birthDate: profile['birth_date'] != null
+            ? DateTime.tryParse(profile['birth_date'].toString())
+            : null,
+        role: profile['role']?.toString(),
+      );
+      _ref.read(adminModeProvider.notifier).syncWithRole();
     }
   }
 }
 
-// ============================================================
-// Providers
-// ============================================================
+final authServiceProvider = Provider<AuthService>((ref) => AuthService());
 
-// AuthService Provider
-final authServiceProvider = Provider<AuthService>((ref) {
-  return AuthService();
-});
-
-// Main Auth State Provider
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.read(authServiceProvider));
+  return AuthNotifier(ref.watch(authServiceProvider), ref);
 });
 
-// Convenience Providers
-final isLoggedInProvider = Provider<bool>((ref) {
-  return ref.watch(authProvider).isLoggedIn;
-});
-
-final currentUserIdProvider = Provider<String?>((ref) {
-  return ref.watch(authProvider).userId;
-});
-
-final authStatusProvider = Provider<AuthStatus>((ref) {
-  return ref.watch(authProvider).status;
-});
-
-// ============================================================
-// Backward Compatibility Providers
-// (Required by: ticket_chat_provider, profile_screen, hamburger_menu)
-// ============================================================
-
-// Supabase Client Provider (for chat and other features)
-final supabaseClientProvider = Provider<SupabaseClient>((ref) {
-  return Supabase.instance.client;
-});
-
-// Current User Provider (returns a Map for compatibility)
 final currentUserProvider = Provider<Map<String, dynamic>?>((ref) {
-  final authState = ref.watch(authProvider);
-  if (authState.isLoggedIn && authState.userId != null) {
-    return {
-      'id': authState.userId,
-      'phone_number': authState.phoneNumber,
-      'full_name': authState.fullName,
-    };
-  }
-  return null;
-});
-
-// Alias for old code using authControllerProvider
-// This wraps authProvider.notifier for backward compatibility
-final authControllerProvider = Provider<AuthNotifier>((ref) {
-  return ref.read(authProvider.notifier);
+  final auth = ref.watch(authProvider);
+  if (!auth.isLoggedIn || auth.userId == null) return null;
+  return {
+    'id': auth.userId,
+    'phone_number': auth.phoneNumber,
+    'full_name': auth.fullName,
+    'role': auth.role,
+  };
 });

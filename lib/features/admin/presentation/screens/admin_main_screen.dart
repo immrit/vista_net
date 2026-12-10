@@ -18,18 +18,24 @@ class AdminMainScreen extends ConsumerStatefulWidget {
 class _AdminMainScreenState extends ConsumerState<AdminMainScreen> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = [
-    const AdminDashboardScreen(),
-    const AdminTicketsScreen(),
-    const AdminUsersScreen(),
-    const AdminFinanceScreen(),
-  ];
+  void _switchTab(int index) {
+    if (index >= 0 && index < 4) {
+      setState(() => _currentIndex = index);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final screens = [
+      AdminDashboardScreen(onSelectTab: _switchTab),
+      const AdminTicketsScreen(),
+      const AdminUsersScreen(),
+      const AdminFinanceScreen(),
+    ];
+
     return Scaffold(
       extendBody: true,
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(index: _currentIndex, children: screens),
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.only(bottom: 24, left: 20, right: 20),
         child: ClipRRect(

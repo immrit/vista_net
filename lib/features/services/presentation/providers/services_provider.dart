@@ -36,7 +36,7 @@ class ServicesState {
       categories: categories ?? this.categories,
       allServices: allServices ?? this.allServices,
       selectedCategoryId: selectedCategoryId ?? this.selectedCategoryId,
-      error: error ?? this.error,
+      error: error,
     );
   }
 

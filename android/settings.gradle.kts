@@ -18,6 +18,17 @@ pluginManagement {
     }
 }
 
+gradle.beforeProject(org.gradle.api.Action<org.gradle.api.Project> {
+    buildscript.repositories.maven {
+        setUrl("https://maven.myket.ir")
+        content {
+            includeVersion("com.android.tools.build", "gradle", "8.13.1")
+            includeVersion("com.android.tools.build", "builder", "8.13.1")
+            includeVersion("com.android.tools.analytics-library", "protos", "31.13.1")
+        }
+    }
+})
+
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "8.9.1" apply false

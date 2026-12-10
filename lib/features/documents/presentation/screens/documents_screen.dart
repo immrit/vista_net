@@ -25,30 +25,66 @@ class DocumentsScreen extends ConsumerWidget {
       ),
       body: state.isLoading && state.documents.isEmpty
           ? const Center(child: CircularProgressIndicator())
-          : state.documents.isEmpty
-          ? _buildEmptyState()
-          : GridView.builder(
-              padding: const EdgeInsets.all(16),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: 0.8,
+          : state.error != null && state.documents.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                    const SizedBox(height: 12),
+                    Text(state.error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: controller.loadDocuments,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('تلاش مجدد'),
+                    ),
+                  ],
+                ),
               ),
-              itemCount: state.documents.length,
-              itemBuilder: (context, index) {
-                return _buildDocumentCard(
-                  context,
-                  state.documents[index],
-                  controller,
-                );
-              },
+            )
+          : state.documents.isEmpty
+          ? RefreshIndicator(
+              onRefresh: controller.loadDocuments,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.65,
+                    child: _buildEmptyState(),
+                  ),
+                ],
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: controller.loadDocuments,
+              child: GridView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  childAspectRatio: 0.8,
+                ),
+                itemCount: state.documents.length,
+                itemBuilder: (context, index) {
+                  return _buildDocumentCard(
+                    context,
+                    state.documents[index],
+                    controller,
+                  );
+                },
+              ),
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddDocumentSheet(context, ref),
         label: const Text('افزودن مدرک'),
         icon: const Icon(Icons.add),
         backgroundColor: AppTheme.snappPrimary,
+        foregroundColor: Colors.white,
       ),
     );
   }

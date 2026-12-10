@@ -36,24 +36,32 @@ class NotificationModel {
   });
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
+    final isActive = json['is_active'] ?? true;
+    final rawStatus = json['status']?.toString();
     return NotificationModel(
-      id: json['id'] ?? '',
-      title: json['title'] ?? '',
-      message: json['message'] ?? '',
-      imageUrl: json['image_url'],
-      priority: priorityFromString(json['priority']),
-      status: statusFromString(
-        json['status'],
-      ), // اگر status وجود نداشته باشد، default به draft تنظیم می‌شود
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      message: (json['message'] ?? '').toString(),
+      imageUrl: json['image_url']?.toString(),
+      priority: priorityFromString(json['priority']?.toString()),
+      status: rawStatus != null
+          ? statusFromString(rawStatus)
+          : (isActive ? NotificationStatus.sent : NotificationStatus.draft),
       scheduledAt: json['scheduled_at'] != null
-          ? DateTime.parse(json['scheduled_at'])
+          ? DateTime.tryParse(json['scheduled_at'].toString())
           : null,
-      createdAt: DateTime.parse(json['created_at']),
-      sentAt: json['sent_at'] != null ? DateTime.parse(json['sent_at']) : null,
-      createdBy: json['created_by'],
-      metadata: Map<String, dynamic>.from(json['metadata'] ?? {}),
-      targetUsers: List<String>.from(json['target_users'] ?? []),
-      isActive: json['is_active'] ?? true,
+      createdAt:
+          DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.now(),
+      sentAt: json['sent_at'] != null
+          ? DateTime.tryParse(json['sent_at'].toString())
+          : null,
+      createdBy: json['created_by']?.toString(),
+      metadata: json['metadata'] is Map
+          ? Map<String, dynamic>.from(json['metadata'] as Map)
+          : {},
+      targetUsers: List<String>.from(json['target_users'] ?? const []),
+      isActive: isActive,
     );
   }
 

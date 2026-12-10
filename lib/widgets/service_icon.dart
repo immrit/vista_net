@@ -143,23 +143,61 @@ class ServiceIcon extends StatelessWidget {
   }
 
   IconData _getServiceIcon(String iconName) {
-    switch (iconName.toLowerCase()) {
+    switch (iconName.toLowerCase().trim()) {
       case 'document':
+      case 'description':
+      case 'file-text':
         return Icons.description_rounded;
       case 'certificate':
+      case 'verified':
         return Icons.verified_rounded;
       case 'license':
-        return Icons.card_membership_rounded;
+      case 'id-card':
+      case 'credit-card':
+        return Icons.badge_rounded;
       case 'permit':
+      case 'assignment':
         return Icons.assignment_rounded;
       case 'registration':
+      case 'app_registration':
         return Icons.app_registration_rounded;
       case 'renewal':
+      case 'refresh':
         return Icons.refresh_rounded;
       case 'payment':
-        return Icons.payment_rounded;
+      case 'wallet':
+        return Icons.account_balance_wallet_rounded;
       case 'consultation':
         return Icons.psychology_rounded;
+      case 'building':
+      case 'landmark':
+      case 'gov':
+        return Icons.account_balance_rounded;
+      case 'car':
+      case 'directions_car':
+        return Icons.directions_car_rounded;
+      case 'graduation-cap':
+      case 'school':
+        return Icons.school_rounded;
+      case 'shield':
+      case 'security':
+        return Icons.verified_user_rounded;
+      case 'gavel':
+      case 'scale':
+        return Icons.gavel_rounded;
+      case 'smartphone':
+      case 'phone':
+        return Icons.smartphone_rounded;
+      case 'briefcase':
+      case 'work':
+        return Icons.work_rounded;
+      case 'home':
+        return Icons.home_rounded;
+      case 'users':
+      case 'family':
+        return Icons.groups_rounded;
+      case 'receipt':
+        return Icons.receipt_long_rounded;
       default:
         return Icons.category_rounded;
     }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../models/ticket_model.dart';
 import '../../../../services/chat_service.dart';
 import '../../../../services/ticket_service.dart';
+import '../../../../utils/persian_utils.dart';
 import '../widgets/ticket_timeline_widget.dart';
 import '../../../../widgets/shimmer_loading.dart';
 
@@ -31,12 +33,24 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
   bool _isLoadingMessages = true;
   bool _isLoadingTicket = true;
   bool _isSending = false;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _loadTicketDetails();
     _loadMessages();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _loadMessages();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _messageController.dispose();
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadTicketDetails() async {
@@ -99,7 +113,7 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty && !_isSending) return;
+    if (text.isEmpty || _isSending) return;
 
     setState(() => _isSending = true);
     _messageController.clear();
@@ -131,14 +145,61 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
     }
   }
 
+  Future<void> _confirmCancelTicket() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('لغو درخواست'),
+        content: const Text('آیا از لغو این درخواست مطمئن هستید؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('لغو درخواست'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _ticketService.cancelTicket(widget.ticketId);
+      await _loadTicketDetails();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('درخواست با موفقیت لغو شد'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطا در لغو درخواست: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Determine status name for Timeline and Colors
-    final statusName = _ticket?.status.name ?? 'pending';
+    final statusName = _ticket?.rawStatus ?? 'open';
     final statusColor = _ticket != null
         ? _getStatusColor(_ticket!.status)
         : AppTheme.snappPrimary;
     final statusText = _ticket != null ? _ticket!.getStatusText() : '';
+    final code = _ticket?.displayCode ??
+        widget.ticketId.substring(
+          0,
+          widget.ticketId.length < 8 ? widget.ticketId.length : 8,
+        );
 
     return Scaffold(
       backgroundColor: AppTheme.snappLightGray,
@@ -147,7 +208,7 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'تیکت #${widget.ticketId.substring(0, 8)}',
+              'تیکت #$code',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -165,6 +226,12 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
         backgroundColor: statusColor,
         elevation: 0,
         actions: [
+          if (_ticket?.canCancel == true)
+            IconButton(
+              icon: const Icon(Icons.cancel_outlined, color: Colors.white),
+              tooltip: 'لغو درخواست',
+              onPressed: _confirmCancelTicket,
+            ),
           IconButton(
             icon: const Icon(Icons.info_outline_rounded, color: Colors.white),
             onPressed: _showTicketInfo,
@@ -383,7 +450,7 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              '${message.timestamp.hour}:${message.timestamp.minute.toString().padLeft(2, '0')}',
+              PersianUtils.formatJalaliDateTime(message.timestamp),
               style: TextStyle(fontSize: 10, color: Colors.grey[500]),
             ),
           ],
@@ -472,10 +539,12 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
             _buildDetailRow(Icons.title, 'عنوان', _ticket!.title),
             _buildDetailRow(Icons.description, 'توضیحات', _ticket!.description),
             _buildDetailRow(Icons.category, 'سرویس', _ticket!.serviceTitle),
+            if (_ticket!.response != null && _ticket!.response!.isNotEmpty)
+              _buildDetailRow(Icons.reply, 'پاسخ کارشناس', _ticket!.response!),
             _buildDetailRow(
               Icons.calendar_today,
               'تاریخ ثبت',
-              _ticket!.createdAt.toString().split(' ')[0],
+              PersianUtils.formatJalaliDateTime(_ticket!.createdAt),
             ),
             const SizedBox(height: 24),
           ],

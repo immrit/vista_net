@@ -36,7 +36,7 @@ class ServicesScreen extends ConsumerWidget {
               showSearch(
                 context: context,
                 delegate: _ServiceSearchDelegate(
-                  services: state.filteredServices,
+                  services: state.allServices,
                   favoritesState: favoritesState,
                   ref: ref,
                 ),
@@ -131,11 +131,14 @@ class ServicesScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   Expanded(
-                    child: _buildServicesGrid(
-                      context,
-                      ref,
-                      state.filteredServices,
-                      favoritesState,
+                    child: RefreshIndicator(
+                      onRefresh: () => controller.loadData(),
+                      child: _buildServicesGrid(
+                        context,
+                        ref,
+                        state.filteredServices,
+                        favoritesState,
+                      ),
                     ),
                   ),
                 ],
@@ -163,7 +166,7 @@ class ServicesScreen extends ConsumerWidget {
           final category = isAll ? null : categories[index - 1];
           final id = isAll ? 'all' : category!.id;
           final isSelected = selectedId == id;
-          final title = isAll ? 'خدمات جدید' : category!.title;
+          final title = isAll ? 'همه خدمات' : category!.title;
 
           return Padding(
             padding: const EdgeInsets.only(left: 8),
@@ -212,21 +215,28 @@ class ServicesScreen extends ConsumerWidget {
     LocalFavoritesState favoritesState,
   ) {
     if (services.isEmpty) {
-      return const Center(
-        child: Text(
-          'هیچ خدمتی یافت نشد',
-          style: TextStyle(color: Colors.black54, fontFamily: 'Vazir'),
-        ),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 160),
+          Center(
+            child: Text(
+              'هیچ خدمتی یافت نشد',
+              style: TextStyle(color: Colors.black54, fontFamily: 'Vazir'),
+            ),
+          ),
+        ],
       );
     }
 
     return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
-        childAspectRatio: 0.70,
+        childAspectRatio: 0.62,
         crossAxisSpacing: 12,
-        mainAxisSpacing: 20,
+        mainAxisSpacing: 16,
       ),
       itemCount: services.length,
       itemBuilder: (context, index) {
@@ -338,17 +348,20 @@ class ServicesScreen extends ConsumerWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            service.title,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.black87,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              fontFamily: 'Vazir',
+          const SizedBox(height: 6),
+          Expanded(
+            child: Text(
+              service.title,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.black87,
+                fontSize: 11,
+                height: 1.3,
+                fontWeight: FontWeight.w500,
+                fontFamily: 'Vazir',
+              ),
             ),
           ),
         ],

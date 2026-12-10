@@ -21,32 +21,32 @@ class SettingsScreen extends StatelessWidget {
               _buildSettingsItem(
                 icon: Icons.person_rounded,
                 title: 'اطلاعات شخصی',
-                subtitle: 'ویرایش پروفایل',
-                onTap: () {},
+                subtitle: 'ویرایش نام، کد ملی و مشخصات',
+                onTap: () => Navigator.pushNamed(context, '/profile'),
               ),
               _buildSettingsItem(
-                icon: Icons.security_rounded,
-                title: 'امنیت',
-                subtitle: 'رمز عبور و احراز هویت',
-                onTap: () {},
+                icon: Icons.folder_special_rounded,
+                title: 'کیف مدارک (گاوصندوق)',
+                subtitle: 'مدیریت اسناد بارگذاری شده',
+                onTap: () => Navigator.pushNamed(context, '/profile'),
               ),
             ],
           ),
           const SizedBox(height: 24),
           _buildSettingsSection(
-            title: 'اعلان‌ها',
+            title: 'اعلان‌ها و پشتیبانی',
             items: [
               _buildSettingsItem(
                 icon: Icons.notifications_rounded,
                 title: 'اعلان‌های اپلیکیشن',
-                subtitle: 'مدیریت اعلان‌ها',
-                onTap: () {},
+                subtitle: 'مشاهده اطلاعیه‌ها و خبرها',
+                onTap: () => Navigator.pushNamed(context, '/notifications'),
               ),
               _buildSettingsItem(
-                icon: Icons.email_rounded,
-                title: 'ایمیل',
-                subtitle: 'اعلان‌های ایمیل',
-                onTap: () {},
+                icon: Icons.support_agent_rounded,
+                title: 'پشتیبانی آنلاین',
+                subtitle: 'گفتگو با کارشناسان کافینت',
+                onTap: () => Navigator.pushNamed(context, '/support-chat'),
               ),
             ],
           ),
@@ -56,15 +56,21 @@ class SettingsScreen extends StatelessWidget {
             items: [
               _buildSettingsItem(
                 icon: Icons.language_rounded,
-                title: 'زبان',
-                subtitle: 'فارسی',
-                onTap: () {},
+                title: 'زبان و تقویم',
+                subtitle: 'فارسی • هجری شمسی',
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('زبان فارسی و تقویم شمسی فعال است'),
+                    ),
+                  );
+                },
               ),
               _buildSettingsItem(
-                icon: Icons.dark_mode_rounded,
-                title: 'تم',
-                subtitle: 'روشن',
-                onTap: () {},
+                icon: Icons.info_outline_rounded,
+                title: 'درباره ویستانت',
+                subtitle: 'نسخه ۱.۰.۲',
+                onTap: () => Navigator.pushNamed(context, '/help'),
               ),
             ],
           ),

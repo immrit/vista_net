@@ -10,9 +10,13 @@ import '../../../../models/service_field_model.dart';
 import '../../../../services/service_api.dart';
 import '../../../../services/ticket_service.dart';
 import '../../../../services/arvan_upload_service.dart';
+import '../../../../services/service_payment_service.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../wallet/presentation/providers/wallet_provider.dart';
+import '../providers/my_tickets_provider.dart';
 
 import '../../../../widgets/shimmer_loading.dart';
 
@@ -44,6 +48,13 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   @override
   void initState() {
     super.initState();
+    final auth = ref.read(authProvider);
+    if (widget.service.requiresNationalId && auth.nationalId != null) {
+      _formData['national_id'] = auth.nationalId;
+    }
+    if (widget.service.requiresBirthDate && auth.birthDate != null) {
+      _formData['birth_date'] = auth.birthDate;
+    }
     _loadServiceDetails();
   }
 
@@ -59,21 +70,44 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _serviceFields = widget.service.fields;
+          _isLoading = false;
+        });
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('خطا در بارگذاری فرم: $e')));
+        ).showSnackBar(SnackBar(content: Text('خطا در بارگذاری جزئیات فرم: $e')));
       }
     }
   }
 
-  // Check if documents step is needed
-  bool get _needsDocumentsStep {
-    final hasFileFields = _serviceFields.any(
-      (f) => f.fieldType == FieldType.file,
-    );
-    return hasFileFields || widget.service.requiresDocuments;
+  List<ServiceField> get _effectiveFileFields {
+    final fileFields = _serviceFields
+        .where((f) => f.fieldType == FieldType.file)
+        .toList();
+    if (fileFields.isEmpty &&
+        (widget.service.requiresDocuments || widget.service.requiresFiles)) {
+      return [
+        ServiceField(
+          id: 'default_documents',
+          serviceId: widget.service.id,
+          fieldName: 'uploaded_document',
+          fieldLabel: 'بارگذاری مدارک مورد نیاز',
+          fieldType: FieldType.file,
+          isRequired: true,
+          placeholder: 'تصویر یا فایل PDF مدارک خود را بارگذاری کنید',
+          validationRules: const {},
+          options: const [],
+          sortOrder: 0,
+          createdAt: DateTime.now(),
+        ),
+      ];
+    }
+    return fileFields;
   }
+
+  // Check if documents step is needed
+  bool get _needsDocumentsStep => _effectiveFileFields.isNotEmpty;
 
   // Get total steps count
   int get _totalSteps => _needsDocumentsStep ? 3 : 2;
@@ -282,6 +316,11 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     final nonFileFields = _serviceFields
         .where((f) => f.fieldType != FieldType.file)
         .toList();
+    final hasBuiltinFields =
+        widget.service.requiresNationalId ||
+        widget.service.requiresPersonalCode ||
+        widget.service.requiresAddress ||
+        widget.service.requiresBirthDate;
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -301,56 +340,126 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
         ),
         const SizedBox(height: 24),
 
+        if (widget.service.requiresNationalId)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: TextFormField(
+              decoration: const InputDecoration(
+                labelText: 'کد ملی (۱۰ رقمی)',
+                hintText: 'مثلاً ۰۰۱۲۳۴۵۶۷۸',
+                prefixIcon: Icon(Icons.badge_outlined),
+              ),
+              keyboardType: TextInputType.number,
+              initialValue: _formData['national_id']?.toString(),
+              onSaved: (v) => _formData['national_id'] =
+                  PersianUtils.toEnglishDigits((v ?? '').trim()),
+              validator: (v) {
+                final clean = PersianUtils.toEnglishDigits((v ?? '').trim());
+                if (clean.isEmpty) return 'کد ملی الزامی است';
+                if (!RegExp(r'^\d{10}$').hasMatch(clean)) {
+                  return 'کد ملی باید ۱۰ رقم باشد';
+                }
+                return null;
+              },
+            ),
+          ),
+
+        if (widget.service.requiresPersonalCode)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: TextFormField(
+              decoration: const InputDecoration(
+                labelText: 'کد پرسنلی / شماره دانشجویی',
+                prefixIcon: Icon(Icons.pin_outlined),
+              ),
+              initialValue: _formData['personal_code']?.toString(),
+              onSaved: (v) => _formData['personal_code'] =
+                  PersianUtils.toEnglishDigits((v ?? '').trim()),
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'این فیلد الزامی است' : null,
+            ),
+          ),
+
+        if (widget.service.requiresBirthDate)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: InkWell(
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate:
+                      _formData['birth_date'] as DateTime? ??
+                      DateTime(1995, 1, 1),
+                  firstDate: DateTime(1920),
+                  lastDate: DateTime.now(),
+                );
+                if (picked != null) {
+                  setState(() => _formData['birth_date'] = picked);
+                }
+              },
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'تاریخ تولد',
+                  prefixIcon: Icon(Icons.cake_outlined),
+                ),
+                child: Text(
+                  _formData['birth_date'] is DateTime
+                      ? PersianUtils.formatJalaliDate(
+                          _formData['birth_date'] as DateTime,
+                        )
+                      : 'انتخاب تاریخ تولد',
+                  style: TextStyle(
+                    color: _formData['birth_date'] is DateTime
+                        ? Colors.black87
+                        : Colors.grey[500],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        if (widget.service.requiresAddress)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: TextFormField(
+              decoration: const InputDecoration(
+                labelText: 'آدرس کامل و کد پستی',
+                prefixIcon: Icon(Icons.location_on_outlined),
+                alignLabelWithHint: true,
+              ),
+              maxLines: 3,
+              initialValue: _formData['address']?.toString(),
+              onSaved: (v) => _formData['address'] = (v ?? '').trim(),
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'آدرس الزامی است' : null,
+            ),
+          ),
+
         // Dynamic Fields - render ALL from service.fields (non-file)
         if (nonFileFields.isNotEmpty) ...nonFileFields.map(_buildDynamicField),
 
-        // If no dynamic fields defined, show a message
-        if (nonFileFields.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(12),
+        if (!hasBuiltinFields && nonFileFields.isEmpty)
+          TextFormField(
+            decoration: const InputDecoration(
+              labelText: 'توضیحات تکمیلی (اختیاری)',
+              hintText: 'هر نکته‌ای که کارشناس باید بداند را بنویسید',
+              prefixIcon: Icon(Icons.notes_rounded),
+              alignLabelWithHint: true,
             ),
-            child: Column(
-              children: [
-                Icon(Icons.info_outline, color: Colors.blue[400], size: 40),
-                const SizedBox(height: 12),
-                const Text(
-                  'این سرویس نیاز به اطلاعات تکمیلی ندارد',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14),
-                ),
-              ],
-            ),
+            maxLines: 3,
+            initialValue: _formData['description']?.toString(),
+            onSaved: (v) {
+              if ((v ?? '').trim().isNotEmpty) {
+                _formData['description'] = v!.trim();
+              }
+            },
           ),
       ],
     );
   }
 
   Widget _buildDocumentsStep() {
-    final fileFields = _serviceFields
-        .where((f) => f.fieldType == FieldType.file)
-        .toList();
-
-    if (fileFields.isEmpty && !widget.service.requiresDocuments) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.check_circle_outline,
-              size: 80,
-              color: Colors.green[100],
-            ),
-            const SizedBox(height: 16),
-            const Text('نیازی به ارسال مدرک برای این درخواست نیست'),
-            const SizedBox(height: 8),
-            TextButton(onPressed: _nextStep, child: const Text('مرحله بعد')),
-          ],
-        ),
-      );
-    }
+    final fileFields = _effectiveFileFields;
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -394,6 +503,25 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
         ),
         const SizedBox(height: 24),
 
+        if (widget.service.requiresNationalId &&
+            (_formData['national_id']?.toString().isNotEmpty ?? false))
+          _buildReviewCard('کد ملی', _formData['national_id'].toString()),
+        if (widget.service.requiresPersonalCode &&
+            (_formData['personal_code']?.toString().isNotEmpty ?? false))
+          _buildReviewCard(
+            'کد پرسنلی / دانشجویی',
+            _formData['personal_code'].toString(),
+          ),
+        if (widget.service.requiresBirthDate &&
+            _formData['birth_date'] is DateTime)
+          _buildReviewCard(
+            'تاریخ تولد',
+            PersianUtils.formatJalaliDate(_formData['birth_date'] as DateTime),
+          ),
+        if (widget.service.requiresAddress &&
+            (_formData['address']?.toString().isNotEmpty ?? false))
+          _buildReviewCard('آدرس', _formData['address'].toString()),
+
         // Show all entered field data
         ..._serviceFields.where((f) => f.fieldType != FieldType.file).map((
           field,
@@ -405,8 +533,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
 
           String displayValue = value.toString();
           if (value is DateTime) {
-            final jalali = Jalali.fromDateTime(value);
-            displayValue = '${jalali.year}/${jalali.month}/${jalali.day}';
+            displayValue = PersianUtils.formatJalaliDate(value);
           } else if (value is bool) {
             displayValue = value ? 'بله' : 'خیر';
           }
@@ -445,7 +572,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
           );
         }),
 
-        if (widget.service.isPaidService) ...[
+        if (widget.service.isPaidService && widget.service.effectiveCost > 0) ...[
           const SizedBox(height: 30),
           Container(
             padding: const EdgeInsets.all(16),
@@ -469,7 +596,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      '${widget.service.costAmount.toStringAsFixed(0)} تومان',
+                      PersianUtils.formatToman(widget.service.effectiveCost),
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -590,17 +717,22 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     if (_currentStep == 0) {
       if (!_formKey.currentState!.validate()) return;
       _formKey.currentState!.save();
+      if (widget.service.requiresBirthDate &&
+          _formData['birth_date'] == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لطفاً تاریخ تولد را انتخاب کنید')),
+        );
+        return;
+      }
     }
 
     // Check for required files in documents step
     if (_needsDocumentsStep && _currentStep == 1) {
-      final requiredFiles = _serviceFields.where(
-        (f) => f.fieldType == FieldType.file && f.isRequired,
-      );
+      final requiredFiles = _effectiveFileFields.where((f) => f.isRequired);
       for (var f in requiredFiles) {
         if (!_uploadedFileUrls.containsKey(f.fieldName)) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('لطفاً ${f.fieldLabel} را بارگذاری کنید')),
+            SnackBar(content: Text('لطفاً ${f.fieldLabel} را بارگذاری نهایی کنید')),
           );
           return;
         }
@@ -1108,13 +1240,30 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   Future<void> _uploadFile(ServiceField field) async {
     final file = _selectedFiles[field.fieldName];
     if (file == null) return;
+    final sizeBytes = await file.length();
+    if (sizeBytes > widget.service.maxFileSizeMb * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'حجم فایل بیش از حد مجاز (${widget.service.maxFileSizeMb} مگابایت) است',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+    final ext = file.path.contains('.')
+        ? '.${file.path.split('.').last.toLowerCase()}'
+        : '';
     try {
       setState(() => _isSubmitting = true);
       final url = await ArvanUploadService.uploadFile(
         file,
         'tickets/${widget.service.id}',
         customFileName:
-            '${field.fieldName}_${DateTime.now().millisecondsSinceEpoch}',
+            '${field.fieldName}_${DateTime.now().millisecondsSinceEpoch}$ext',
       );
       setState(() => _uploadedFileUrls[field.fieldName] = url);
     } catch (e) {
@@ -1129,32 +1278,87 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   }
 
   Future<void> _submitForm() async {
-    // Payment Logic
-    if (widget.service.isPaidService) {
-      final paid = await _showPaymentDialog();
-      if (!paid) return;
+    bool payWithWallet = false;
+    String? paymentId;
+    final cost = widget.service.effectiveCost;
+
+    if (widget.service.isPaidService && cost > 0) {
+      await ref.read(walletProvider.notifier).refreshBalance();
+      final choice = await _showPaymentDialog();
+      if (choice == null) return;
+      if (choice == 'wallet') {
+        payWithWallet = true;
+      } else if (choice == 'bazaar') {
+        final paymentRes = await ServicePaymentService().payForService(
+          widget.service,
+        );
+        if (!paymentRes.isSuccess) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(paymentRes.message),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+          return;
+        }
+        paymentId = paymentRes.data?['paymentId']?.toString();
+      }
     }
 
     try {
       setState(() => _isSubmitting = true);
 
-      // Auto-generate title from service name and user name
       final authState = ref.read(authProvider);
       final userName = authState.fullName ?? 'کاربر';
       final autoTitle = '${widget.service.title} - $userName';
 
-      // Get description from dynamic fields if exists
       final description =
           _formData['description']?.toString() ?? 'ارسال شده از طریق اپلیکیشن';
+
+      final serializableFields = <String, dynamic>{};
+      _formData.forEach((key, value) {
+        if (key == 'national_id' ||
+            key == 'personal_code' ||
+            key == 'address' ||
+            key == 'birth_date' ||
+            key == 'description') {
+          return;
+        }
+        serializableFields[key] =
+            value is DateTime ? value.toIso8601String() : value;
+      });
+
+      final uploadedFilesList = _uploadedFileUrls.entries.map((entry) {
+        final label = _effectiveFileFields
+                .where((f) => f.fieldName == entry.key)
+                .map((f) => f.fieldLabel)
+                .firstOrNull ??
+            entry.key;
+        return {'field': entry.key, 'name': label, 'url': entry.value};
+      }).toList();
 
       await _ticketService.createTicket(
         serviceId: widget.service.id,
         serviceTitle: widget.service.title,
         title: autoTitle,
         description: description,
-        dynamicFields: {..._formData, ..._uploadedFileUrls},
-        details: {'cost': widget.service.costAmount},
+        nationalId: _formData['national_id']?.toString(),
+        personalCode: _formData['personal_code']?.toString(),
+        address: _formData['address']?.toString(),
+        birthDate: _formData['birth_date'] is DateTime
+            ? _formData['birth_date'] as DateTime
+            : null,
+        dynamicFields: serializableFields,
+        uploadedFiles: uploadedFilesList,
+        details: {'cost': cost},
+        payWithWallet: payWithWallet,
+        paymentId: paymentId,
       );
+
+      ref.invalidate(myTicketsProvider);
+      await ref.read(walletProvider.notifier).refreshBalance();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1176,27 +1380,81 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     }
   }
 
-  Future<bool> _showPaymentDialog() async {
-    return await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('پرداخت هزینه'),
-            content: Text(
-              'مبلغ ${widget.service.costAmount.toStringAsFixed(0)} تومان برای این درخواست کسر خواهد شد.',
+  Future<String?> _showPaymentDialog() async {
+    final balance = ref.read(walletProvider).balance;
+    final cost = widget.service.effectiveCost;
+    final hasEnough = balance >= cost;
+
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('پرداخت هزینه خدمت'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'مبلغ ${PersianUtils.formatToman(cost)} برای ثبت این درخواست لازم است.',
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('انصراف'),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: hasEnough ? Colors.green[50] : Colors.orange[50],
+                borderRadius: BorderRadius.circular(10),
               ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-                child: const Text('پرداخت و ثبت'),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('موجودی کیف پول:', style: TextStyle(fontSize: 13)),
+                  Text(
+                    PersianUtils.formatToman(balance),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: hasEnough ? Colors.green[800] : Colors.orange[800],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!hasEnough) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'موجودی کیف پول کافی نیست. می‌توانید کیف پول را شارژ کنید.',
+                style: TextStyle(fontSize: 12, color: Colors.red),
               ),
             ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('انصراف'),
           ),
-        ) ??
-        false;
+          if (!hasEnough)
+            OutlinedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.pushNamed(context, '/billing');
+              },
+              child: const Text('افزایش موجودی'),
+            ),
+          if (widget.service.bazaarSku != null &&
+              widget.service.bazaarSku!.isNotEmpty)
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, 'bazaar'),
+              child: const Text('پرداخت کافه‌بازار'),
+            ),
+          ElevatedButton(
+            onPressed: hasEnough ? () => Navigator.pop(ctx, 'wallet') : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('پرداخت از کیف پول'),
+          ),
+        ],
+      ),
+    );
   }
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/api_client.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'admin_ticket_detail_screen.dart';
 
@@ -21,9 +21,13 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
   final List<Map<String, String>> _statusOptions = [
     {'value': 'all', 'label': 'همه'},
     {'value': 'open', 'label': 'باز'},
+    {'value': 'pending', 'label': 'در انتظار بررسی'},
     {'value': 'in_progress', 'label': 'در حال انجام'},
     {'value': 'answered', 'label': 'پاسخ داده شده'},
+    {'value': 'completed', 'label': 'تکمیل شده'},
     {'value': 'closed', 'label': 'بسته شده'},
+    {'value': 'rejected', 'label': 'رد شده'},
+    {'value': 'cancelled', 'label': 'لغو شده'},
   ];
 
   @override
@@ -34,25 +38,22 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
 
   Future<void> _loadTickets() async {
     try {
-      final supabase = Supabase.instance.client;
-
-      List<dynamic> response;
-      if (_statusFilter != 'all') {
-        response = await supabase
-            .from('tickets')
-            .select('*, profiles!tickets_user_id_fkey(full_name, phone_number)')
-            .eq('status', _statusFilter)
-            .order('created_at', ascending: false);
-      } else {
-        response = await supabase
-            .from('tickets')
-            .select('*, profiles!tickets_user_id_fkey(full_name, phone_number)')
-            .order('created_at', ascending: false);
-      }
-
+      final res = await ApiClient().get('admin/tickets');
+      final raw = List<Map<String, dynamic>>.from(
+        (res['tickets'] as List?) ?? [],
+      ).map((t) => {
+            ...t,
+            'profiles': {
+              'full_name': t['user_full_name'],
+              'phone_number': t['user_phone'],
+            },
+          });
+      final filtered = _statusFilter == 'all'
+          ? raw.toList()
+          : raw.where((t) => t['status'] == _statusFilter).toList();
       if (mounted) {
         setState(() {
-          _tickets = List<Map<String, dynamic>>.from(response);
+          _tickets = filtered;
           _loading = false;
         });
       }
@@ -80,15 +81,23 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
   Color _getStatusColor(String status) {
     switch (status) {
       case 'open':
+      case 'submitted':
         return Colors.blue;
       case 'in_progress':
+      case 'processing':
         return Colors.orange;
       case 'answered':
+      case 'completed':
+      case 'done':
         return Colors.green;
       case 'closed':
         return Colors.grey;
       case 'pending':
+      case 'pending_payment':
         return Colors.amber;
+      case 'rejected':
+      case 'cancelled':
+        return Colors.red;
       default:
         return Colors.grey;
     }
@@ -98,14 +107,26 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
     switch (status) {
       case 'open':
         return 'باز';
+      case 'submitted':
+        return 'ثبت شده';
       case 'in_progress':
+      case 'processing':
         return 'در حال انجام';
       case 'answered':
         return 'پاسخ داده شده';
+      case 'completed':
+      case 'done':
+        return 'تکمیل شده';
       case 'closed':
         return 'بسته شده';
       case 'pending':
         return 'در انتظار';
+      case 'pending_payment':
+        return 'در انتظار پرداخت';
+      case 'rejected':
+        return 'رد شده';
+      case 'cancelled':
+        return 'لغو شده';
       default:
         return status;
     }

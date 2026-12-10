@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../../../models/service_model.dart';
 import '../../../../features/auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/ticket_repository.dart';
+import 'my_tickets_provider.dart';
 
 // State
 class ServiceFormState {
@@ -136,15 +137,19 @@ class ServiceFormNotifier extends StateNotifier<ServiceFormState> {
       }
 
       // 5. Submit Ticket
+      final safeDynamicFields = state.formData.map(
+        (k, v) => MapEntry(k, v is DateTime ? v.toIso8601String() : v),
+      );
       await _repository.submitTicket(
         userId: userId,
         serviceId: state.service!.id,
         title: autoTitle,
         description: description,
-        dynamicFields: state.formData,
+        dynamicFields: safeDynamicFields,
         fileUrls: uploadedUrls,
       );
 
+      _ref.invalidate(myTicketsProvider);
       state = state.copyWith(isSubmitting: false, uploadProgress: 1.0);
       return true;
     } catch (e) {

@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../services/api_client.dart';
 
 class AdminTicketDetailScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -22,13 +22,17 @@ class _AdminTicketDetailScreenState
   List<Map<String, dynamic>> _messages = [];
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
-  RealtimeChannel? _messagesChannel;
+  Timer? _pollTimer;
 
   final List<Map<String, String>> _statusOptions = [
     {'value': 'open', 'label': '🔵 باز'},
+    {'value': 'pending', 'label': '🟡 در انتظار بررسی'},
     {'value': 'in_progress', 'label': '🟠 در حال انجام'},
     {'value': 'answered', 'label': '🟢 پاسخ داده شده'},
+    {'value': 'completed', 'label': '✅ تکمیل شده'},
     {'value': 'closed', 'label': '⚫ بسته شده'},
+    {'value': 'rejected', 'label': '🔴 رد شده'},
+    {'value': 'cancelled', 'label': '⛔ لغو شده'},
   ];
 
   @override
@@ -43,22 +47,23 @@ class _AdminTicketDetailScreenState
   void dispose() {
     _messageController.dispose();
     _scrollController.dispose();
-    _messagesChannel?.unsubscribe();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _loadTicket() async {
     try {
-      final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('tickets')
-          .select('*, profiles!tickets_user_id_fkey(full_name, phone_number)')
-          .eq('id', widget.ticketId)
-          .single();
-
+      final res = await ApiClient().get('admin/tickets/${widget.ticketId}');
+      final raw = res['ticket'] as Map<String, dynamic>;
       if (mounted) {
         setState(() {
-          _ticket = response;
+          _ticket = {
+            ...raw,
+            'profiles': {
+              'full_name': raw['user_full_name'],
+              'phone_number': raw['user_phone'],
+            },
+          };
           _loading = false;
         });
       }
@@ -70,16 +75,12 @@ class _AdminTicketDetailScreenState
 
   Future<void> _loadMessages() async {
     try {
-      final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('ticket_messages')
-          .select('*')
-          .eq('ticket_id', widget.ticketId)
-          .order('created_at', ascending: true);
-
+      final res = await ApiClient().get('tickets/${widget.ticketId}/messages');
       if (mounted) {
         setState(() {
-          _messages = List<Map<String, dynamic>>.from(response);
+          _messages = List<Map<String, dynamic>>.from(
+            (res['messages'] as List?) ?? [],
+          );
         });
         _scrollToBottom();
       }
@@ -89,29 +90,9 @@ class _AdminTicketDetailScreenState
   }
 
   void _subscribeToMessages() {
-    final supabase = Supabase.instance.client;
-    _messagesChannel = supabase
-        .channel('ticket-messages-${widget.ticketId}')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'ticket_messages',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'ticket_id',
-            value: widget.ticketId,
-          ),
-          callback: (payload) {
-            final newMessage = payload.newRecord;
-            if (mounted && !_messages.any((m) => m['id'] == newMessage['id'])) {
-              setState(() {
-                _messages.add(newMessage);
-              });
-              _scrollToBottom();
-            }
-          },
-        )
-        .subscribe();
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _loadMessages();
+    });
   }
 
   void _scrollToBottom() {
@@ -128,36 +109,27 @@ class _AdminTicketDetailScreenState
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _sendingMessage) return;
 
     setState(() => _sendingMessage = true);
     _messageController.clear();
 
     try {
-      final supabase = Supabase.instance.client;
-      final user = supabase.auth.currentUser;
-
-      await supabase.from('ticket_messages').insert({
-        'ticket_id': widget.ticketId,
-        'sender_id': user?.id,
-        'is_from_user': false, // Admin message
-        'message': text,
-        'type': 'text',
-      });
-
-      // Also update ticket status to answered
-      await supabase
-          .from('tickets')
-          .update({
-            'status': 'answered',
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', widget.ticketId);
+      final api = ApiClient();
+      await api.post(
+        'admin/tickets/${widget.ticketId}/messages',
+        body: {'message': text, 'type': 'text'},
+      );
+      await api.patch(
+        'admin/tickets/${widget.ticketId}',
+        body: {'status': 'answered'},
+      );
 
       if (mounted) {
         setState(() {
           _ticket?['status'] = 'answered';
         });
+        await _loadMessages();
       }
     } catch (e) {
       debugPrint('Error sending message: $e');
@@ -176,14 +148,10 @@ class _AdminTicketDetailScreenState
 
   Future<void> _updateStatus(String newStatus) async {
     try {
-      final supabase = Supabase.instance.client;
-      await supabase
-          .from('tickets')
-          .update({
-            'status': newStatus,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', widget.ticketId);
+      await ApiClient().patch(
+        'admin/tickets/${widget.ticketId}',
+        body: {'status': newStatus},
+      );
 
       if (mounted) {
         setState(() {
@@ -204,13 +172,23 @@ class _AdminTicketDetailScreenState
   Color _getStatusColor(String status) {
     switch (status) {
       case 'open':
+      case 'submitted':
         return Colors.blue;
       case 'in_progress':
+      case 'processing':
         return Colors.orange;
       case 'answered':
+      case 'completed':
+      case 'done':
         return Colors.green;
       case 'closed':
         return Colors.grey;
+      case 'pending':
+      case 'pending_payment':
+        return Colors.amber;
+      case 'rejected':
+      case 'cancelled':
+        return Colors.red;
       default:
         return Colors.grey;
     }
@@ -220,12 +198,26 @@ class _AdminTicketDetailScreenState
     switch (status) {
       case 'open':
         return 'باز';
+      case 'submitted':
+        return 'ثبت شده';
       case 'in_progress':
+      case 'processing':
         return 'در حال انجام';
       case 'answered':
         return 'پاسخ داده شده';
+      case 'completed':
+      case 'done':
+        return 'تکمیل شده';
       case 'closed':
         return 'بسته شده';
+      case 'pending':
+        return 'در انتظار';
+      case 'pending_payment':
+        return 'در انتظار پرداخت';
+      case 'rejected':
+        return 'رد شده';
+      case 'cancelled':
+        return 'لغو شده';
       default:
         return status;
     }

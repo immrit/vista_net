@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../config/app_assets.dart';
+import '../../../../utils/persian_utils.dart';
 import '../providers/auth_provider.dart';
 import 'otp_verification_screen.dart';
 
@@ -24,10 +25,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   String? _validatePhone(String? value) {
-    if (value == null || value.isEmpty) {
+    final normalized = PersianUtils.toEnglishDigits((value ?? '').trim());
+    if (normalized.isEmpty) {
       return 'شماره موبایل را وارد کنید';
     }
-    if (value.length != 11 || !value.startsWith('09')) {
+    if (normalized.length != 11 || !normalized.startsWith('09')) {
       return 'شماره موبایل معتبر نیست';
     }
     return null;
@@ -35,39 +37,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submitForm() async {
     if (_formKey.currentState!.validate()) {
-      // Temporary: Comment out unfocus to debug HardwareKeyboard crash
-      // FocusScope.of(context).unfocus();
-
-      debugPrint('🚀 Submitting Login Form for: ${_phoneController.text}');
-
-      // Clear any previous errors
+      final normalizedPhone = PersianUtils.toEnglishDigits(
+        _phoneController.text.trim(),
+      );
       ref.read(authProvider.notifier).clearError();
 
-      // Send OTP using new provider
-      debugPrint('⏳ Sending OTP...');
       final success = await ref
           .read(authProvider.notifier)
-          .sendOtp(_phoneController.text);
-
-      debugPrint('✅ Send OTP Result: $success');
+          .sendOtp(normalizedPhone);
 
       if (!mounted) {
-        debugPrint('⚠️ Widget unmounted after OTP send');
         return;
       }
 
       if (success) {
-        debugPrint('➡️ Navigating to OTP Screen...');
         Navigator.push(
           context,
           MaterialPageRoute(
             builder: (context) =>
-                OtpVerificationScreen(phoneNumber: _phoneController.text),
+                OtpVerificationScreen(phoneNumber: normalizedPhone),
           ),
         );
       } else {
         final error = ref.read(authProvider).error;
-        debugPrint('❌ OTP Error: $error');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error ?? 'خطا در ارسال کد'),

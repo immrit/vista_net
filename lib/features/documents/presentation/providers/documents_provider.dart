@@ -1,20 +1,19 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../models/user_document_model.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/document_repository.dart';
 
-// Repository Provider
 final documentRepositoryProvider = Provider<DocumentRepository>((ref) {
   return DocumentRepository();
 });
 
-// State
 class DocumentsState {
   final bool isLoading;
   final List<UserDocument> documents;
   final String? error;
 
-  DocumentsState({
+  const DocumentsState({
     this.isLoading = true,
     this.documents = const [],
     this.error,
@@ -28,24 +27,31 @@ class DocumentsState {
     return DocumentsState(
       isLoading: isLoading ?? this.isLoading,
       documents: documents ?? this.documents,
-      error: error ?? this.error,
+      error: error,
     );
   }
 }
 
-// Controller
 class DocumentsController extends StateNotifier<DocumentsState> {
   final DocumentRepository _repository;
+  final String? _userId;
 
-  DocumentsController(this._repository) : super(DocumentsState()) {
-    loadDocuments();
+  DocumentsController(this._repository, this._userId)
+      : super(DocumentsState(isLoading: _userId != null)) {
+    if (_userId != null) {
+      loadDocuments();
+    }
   }
 
   Future<void> loadDocuments() async {
+    if (_userId == null) {
+      state = const DocumentsState(isLoading: false, documents: []);
+      return;
+    }
     try {
       state = state.copyWith(isLoading: true, error: null);
       final documents = await _repository.getUserDocuments();
-      state = state.copyWith(isLoading: false, documents: documents);
+      state = state.copyWith(isLoading: false, documents: documents, error: null);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
@@ -63,10 +69,10 @@ class DocumentsController extends StateNotifier<DocumentsState> {
         title: title,
         fileType: fileType,
       );
-      // Determine if we should append or refresh. Appending is faster.
       state = state.copyWith(
         isLoading: false,
         documents: [newDoc, ...state.documents],
+        error: null,
       );
       return true;
     } catch (e) {
@@ -77,12 +83,10 @@ class DocumentsController extends StateNotifier<DocumentsState> {
 
   Future<void> deleteDocument(String id, String fileUrl) async {
     try {
-      // Optimistic update? No, let's wait for success to be safe, but show loading.
       state = state.copyWith(isLoading: true, error: null);
       await _repository.deleteDocument(id, fileUrl);
-
       final updatedList = state.documents.where((d) => d.id != id).toList();
-      state = state.copyWith(isLoading: false, documents: updatedList);
+      state = state.copyWith(isLoading: false, documents: updatedList, error: null);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
@@ -92,5 +96,6 @@ class DocumentsController extends StateNotifier<DocumentsState> {
 final documentsProvider =
     StateNotifierProvider<DocumentsController, DocumentsState>((ref) {
       final repository = ref.watch(documentRepositoryProvider);
-      return DocumentsController(repository);
+      final userId = ref.watch(authProvider).userId;
+      return DocumentsController(repository, userId);
     });

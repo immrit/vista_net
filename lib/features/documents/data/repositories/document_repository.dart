@@ -1,103 +1,75 @@
 import 'dart:io';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:mime/mime.dart';
 import '../../../../models/user_document_model.dart';
-// import 'package:path/path.dart' as path; // For file extension if needed, or just split string
+import '../../../../services/api_client.dart';
+import '../../../../utils/persian_utils.dart';
 
 class DocumentRepository {
-  final SupabaseClient _supabase = Supabase.instance.client;
+  final ApiClient _api = ApiClient();
 
   Future<List<UserDocument>> getUserDocuments() async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) throw Exception('User not logged in');
-
-      final response = await _supabase
-          .from('user_documents')
-          .select()
-          .eq('user_id', user.id)
-          .order('created_at', ascending: false);
-
-      return (response as List)
-          .map((json) => UserDocument.fromJson(json))
+      final res = await _api.get('documents');
+      final list = (res['documents'] as List?) ?? [];
+      return list
+          .map((json) => UserDocument.fromJson(json as Map<String, dynamic>))
           .toList();
     } catch (e) {
-      throw Exception('Error loading documents: $e');
+      throw Exception('خطا در بارگذاری مدارک: $e');
     }
   }
 
   Future<UserDocument> uploadDocument({
     required File file,
     required String title,
-    required String fileType, // 'image' or 'pdf'
+    required String fileType,
   }) async {
     try {
-      final user = _supabase.auth.currentUser;
-      if (user == null) throw Exception('User not logged in');
+      final bytes = await file.readAsBytes();
+      final ext = file.path.contains('.')
+          ? file.path.split('.').last.toLowerCase()
+          : 'bin';
+      final safeBase = title
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')
+          .replaceAll(RegExp(r'_+'), '_')
+          .replaceAll(RegExp(r'^_|_$'), '');
+      final prefix = safeBase.isEmpty ? 'doc' : safeBase;
+      final fileName = '${DateTime.now().millisecondsSinceEpoch}_$prefix.$ext';
+      final contentType =
+          lookupMimeType(file.path) ?? 'application/octet-stream';
+      final userId = _api.currentUserId ?? 'unknown';
 
-      // 1. Upload file to Storage
-      final String fileExt = file.path.split('.').last;
-      final String fileName =
-          '${DateTime.now().millisecondsSinceEpoch}_$title.$fileExt';
-      final String storagePath = '${user.id}/$fileName';
+      final publicUrl = await _api.presignAndUpload(
+        bytes: bytes,
+        fileName: fileName,
+        contentType: contentType,
+        folder: 'user_docs/$userId',
+      );
 
-      await _supabase.storage
-          .from('user-docs')
-          .upload(
-            storagePath,
-            file,
-            fileOptions: const FileOptions(cacheControl: '3600', upsert: false),
-          );
-
-      // Get Public URL
-      final String publicUrl = _supabase.storage
-          .from('user-docs')
-          .getPublicUrl(storagePath);
-
-      // 2. Insert metadata to Database
-      final response = await _supabase
-          .from('user_documents')
-          .insert({
-            'user_id': user.id,
-            'title': title,
-            'file_url': publicUrl,
-            'file_type': fileType,
-            'size_bytes': await file.length(),
-            // 'storage_path': storagePath, // Useful for deletion later if API allows
-          })
-          .select()
-          .single();
-
-      return UserDocument.fromJson(response);
+      final res = await _api.post(
+        'documents',
+        body: {
+          'title': title,
+          'file_url': publicUrl,
+          'file_type': fileType,
+          'size_bytes': bytes.length,
+        },
+      );
+      return UserDocument.fromJson(res['document'] as Map<String, dynamic>);
     } catch (e) {
-      throw Exception('Error uploading document: $e');
+      throw Exception('خطا در آپلود مدرک: $e');
     }
   }
 
   Future<void> deleteDocument(String documentId, String fileUrl) async {
     try {
-      // 1. Delete from DB
-      await _supabase.from('user_documents').delete().eq('id', documentId);
-
-      // 2. Delete from Storage
-      // Extract path from URL or pass it.
-      // URL: .../user-docs/userId/filename
-      // We need to robustly extract the path.
-      // For now, let's assume standard Supabase URL structure.
-      // Or better, just delete the record. Storage cleanup can be done separately or we try to parse.
-      // Let's try to parse the path from the URL for completeness.
-
-      final uri = Uri.parse(fileUrl);
-      final pathSegments = uri.pathSegments;
-      // pathSegments usually: storage/v1/object/public/user-docs/userId/filename
-      // We need 'userId/filename'
-
-      final bucketIndex = pathSegments.indexOf('user-docs');
-      if (bucketIndex != -1 && bucketIndex + 1 < pathSegments.length) {
-        final storagePath = pathSegments.sublist(bucketIndex + 1).join('/');
-        await _supabase.storage.from('user-docs').remove([storagePath]);
+      await _api.delete('documents/$documentId');
+      final key = PersianUtils.normalizeS3ObjectKey(fileUrl);
+      if (key.isNotEmpty) {
+        await _api.deleteStorageObject(key);
       }
     } catch (e) {
-      throw Exception('Error deleting document: $e');
+      throw Exception('خطا در حذف مدرک: $e');
     }
   }
 }
