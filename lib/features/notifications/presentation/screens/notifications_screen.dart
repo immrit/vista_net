@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../config/app_theme.dart';
 import '../../../../models/notification_model.dart';
 import '../../../../services/notification_service.dart';
-import '../../../../config/app_theme.dart';
+import '../../../../utils/persian_utils.dart';
 import '../../../../widgets/app_logo.dart';
 import '../../../../widgets/shimmer_loading.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../widgets/vista_ui.dart';
 import '../../../main/presentation/providers/main_scaffold_provider.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -17,10 +19,10 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   final NotificationService _notificationService = NotificationService();
+  final TextEditingController _searchController = TextEditingController();
   List<NotificationModel> _notifications = [];
   bool _isLoading = true;
   String _searchQuery = '';
-  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -28,401 +30,306 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     _loadNotifications();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadNotifications() async {
     try {
-      setState(() {
-        _isLoading = true;
-      });
-
-      final notifications = await _notificationService
-          .getActiveNotificationsForUsers();
+      setState(() => _isLoading = true);
+      final notifications =
+          await _notificationService.getActiveNotificationsForUsers();
+      if (!mounted) return;
       setState(() {
         _notifications = notifications;
         _isLoading = false;
       });
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطا در بارگذاری اطلاع‌رسانی‌ها: $e')),
-        );
-      }
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا در بارگذاری اطلاع‌رسانی‌ها: $e')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final bottomPad = MediaQuery.of(context).padding.bottom + 104;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'اعلان‌ها',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 20,
-          ),
-        ),
-        backgroundColor: AppTheme.snappPrimary,
-        elevation: 0,
-        centerTitle: true,
-        actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: const Icon(
-                Icons.refresh_rounded,
-                color: Colors.white,
-                size: 24,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'اعلان‌ها و اطلاعیه‌ها',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary(context),
+                          fontFamily: AppTheme.persianFont,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: const Icon(Icons.refresh_rounded),
+                        onPressed: _loadNotifications,
+                        tooltip: 'بروزرسانی',
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.menu_rounded),
+                        onPressed: () => ref
+                            .read(mainScaffoldKeyProvider)
+                            .currentState
+                            ?.openEndDrawer(),
+                        tooltip: 'منو',
+                      ),
+                    ],
+                  ),
+                  if (_notifications.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      decoration: InputDecoration(
+                        hintText: 'جستجو در اطلاعیه‌ها...',
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          color: AppTheme.snappPrimary,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 20),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              onPressed: _loadNotifications,
-              tooltip: 'به‌روزرسانی',
             ),
-          ),
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
+            Expanded(
+              child: _isLoading
+                  ? ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: 4,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (_, __) => const ShimmerLoading.rectangular(
+                        height: 120,
+                        shapeBorder: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(18)),
+                        ),
+                      ),
+                    )
+                  : _buildNotificationsList(bottomPad),
             ),
-            child: Builder(
-              builder: (context) => IconButton(
-                icon: const Icon(
-                  Icons.menu_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-                onPressed: () {
-                  ref
-                      .read(mainScaffoldKeyProvider)
-                      .currentState
-                      ?.openEndDrawer();
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationsList(double bottomPad) {
+    final q = _searchQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? _notifications
+        : _notifications
+            .where(
+              (n) =>
+                  n.title.toLowerCase().contains(q) ||
+                  n.message.toLowerCase().contains(q),
+            )
+            .toList();
+
+    if (filtered.isEmpty) {
+      return RefreshIndicator(
+        color: AppTheme.snappPrimary,
+        onRefresh: _loadNotifications,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.52,
+              child: VistaEmptyState(
+                icon: q.isEmpty
+                    ? Icons.notifications_none_rounded
+                    : Icons.search_off_rounded,
+                title: q.isEmpty
+                    ? 'فعلاً اطلاعیه جدیدی ندارید'
+                    : 'اطلاعیه‌ای یافت نشد',
+                subtitle: q.isEmpty
+                    ? 'اخبار، تخفیف‌ها و اطلاعیه‌های مهم خدمات اینجا نمایش داده می‌شوند.'
+                    : 'عبارت جستجو را تغییر دهید.',
+                accentColor: AppTheme.accentCyan,
+                actionLabel: q.isEmpty ? 'مشاهده خدمات' : 'پاک کردن جستجو',
+                onAction: () {
+                  if (q.isEmpty) {
+                    ref.read(mainTabIndexProvider.notifier).state = 1;
+                  } else {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  }
                 },
               ),
             ),
-          ),
-        ],
-      ),
-      // endDrawer: const HamburgerMenu(), // Removed
-      body: _isLoading
-          ? ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: 5,
-              separatorBuilder: (context, index) => const SizedBox(height: 12),
-              itemBuilder: (context, index) => ShimmerLoading.rectangular(
-                height: 140,
-                width: double.infinity,
-                shapeBorder: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            )
-          : _buildNotificationsList(),
-    );
-  }
-
-  Widget _buildNotificationsList() {
-    final filteredNotifications = _searchQuery.isEmpty
-        ? _notifications
-        : _notifications
-              .where(
-                (notification) =>
-                    notification.title.toLowerCase().contains(
-                      _searchQuery.toLowerCase(),
-                    ) ||
-                    notification.message.toLowerCase().contains(
-                      _searchQuery.toLowerCase(),
-                    ),
-              )
-              .toList();
-
-    if (filteredNotifications.isEmpty) {
-      return _buildEmptyState();
+          ],
+        ),
+      );
     }
 
-    return Column(
-      children: [
-        // نوار جستجو
-        _buildSearchBar(),
-
-        // لیست اطلاع‌رسانی‌ها
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: filteredNotifications.length,
-            itemBuilder: (context, index) {
-              final notification = filteredNotifications[index];
-              return _buildNotificationCard(notification);
-            },
-          ),
+    return RefreshIndicator(
+      color: AppTheme.snappPrimary,
+      onRefresh: _loadNotifications,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
         ),
-      ],
-    );
-  }
-
-  Widget _buildSearchBar() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      color: Colors.grey[50],
-      child: TextField(
-        controller: _searchController,
-        decoration: InputDecoration(
-          hintText: 'جستجو در اطلاع‌رسانی‌ها...',
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: _searchQuery.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() {
-                      _searchQuery = '';
-                    });
-                  },
-                )
-              : null,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          filled: true,
-          fillColor: Colors.white,
-        ),
-        onChanged: (value) {
-          setState(() {
-            _searchQuery = value;
-          });
+        padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPad),
+        itemCount: filtered.length,
+        itemBuilder: (context, index) {
+          return StaggeredEntrance(
+            index: index,
+            child: _buildNotificationCard(filtered[index]),
+          );
         },
       ),
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            _searchQuery.isEmpty ? Icons.notifications_none : Icons.search_off,
-            size: 64,
-            color: Colors.grey[400],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            _searchQuery.isEmpty
-                ? 'هیچ اطلاع‌رسانی‌ای وجود ندارد'
-                : 'هیچ اطلاع‌رسانی‌ای یافت نشد',
-            style: TextStyle(
-              fontSize: 18,
-              color: Colors.grey[600],
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _searchQuery.isEmpty
-                ? 'وقتی اطلاع‌رسانی جدیدی دریافت کنید، اینجا نمایش داده می‌شود'
-                : 'لطفاً کلمات جستجو را تغییر دهید',
-            style: TextStyle(fontSize: 14, color: Colors.grey[500]),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildNotificationCard(NotificationModel notification) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: InkWell(
-        onTap: () => _showNotificationDetails(notification),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // هدر اطلاع‌رسانی
-              Row(
-                children: [
-                  // آیکون اولویت
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: notification.getPriorityColor().withValues(
-                        alpha: 0.1,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      _getPriorityIcon(notification.priority),
-                      color: notification.getPriorityColor(),
-                      size: 20,
-                    ),
+    final priorityColor = notification.getPriorityColor();
+    final jalaliDate = PersianUtils.formatJalaliDateTime(notification.createdAt);
+
+    return ScaleOnTap(
+      onTap: () => _showNotificationDetails(notification),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceCard(context),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.borderSubtle(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: priorityColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  const SizedBox(width: 12),
-
-                  // عنوان و اولویت
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          notification.title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            _buildPriorityChip(notification.priority),
-                            const SizedBox(width: 8),
-                            _buildStatusChip(notification.status),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // تاریخ
-                  Text(
-                    _formatDate(notification.createdAt),
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 12),
-
-              // متن اطلاع‌رسانی
-              Text(
-                notification.message,
-                style: const TextStyle(fontSize: 14),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-
-              // تصویر (اگر وجود دارد)
-              if (notification.imageUrl != null) ...[
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    notification.imageUrl!,
-                    height: 200,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      height: 200,
-                      color: Colors.grey[300],
-                      child: const Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.broken_image,
-                            size: 48,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 8),
-                          Text('خطا در بارگذاری تصویر'),
-                        ],
-                      ),
-                    ),
+                  child: Icon(
+                    _getPriorityIcon(notification.priority),
+                    color: priorityColor,
+                    size: 20,
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notification.title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary(context),
+                          fontFamily: AppTheme.persianFont,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        jalaliDate,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textSecondary(context),
+                          fontFamily: AppTheme.persianFont,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _buildPriorityChip(notification),
               ],
-
+            ),
+            const SizedBox(height: 12),
+            Text(
+              notification.message,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.55,
+                color: AppTheme.textSecondary(context),
+                fontFamily: AppTheme.persianFont,
+              ),
+            ),
+            if (notification.imageUrl != null) ...[
               const SizedBox(height: 12),
-
-              // فوتر
-              Row(
-                children: [
-                  Icon(Icons.access_time, size: 16, color: Colors.grey[600]),
-                  const SizedBox(width: 4),
-                  Text(
-                    _formatDate(notification.createdAt),
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                  const Spacer(),
-                  Text(
-                    'برای مشاهده جزئیات کلیک کنید',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.snappPrimary,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ],
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  notification.imageUrl!,
+                  height: 170,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
               ),
             ],
-          ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(
+                'مشاهده جزئیات ←',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.snappPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: AppTheme.persianFont,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildPriorityChip(NotificationPriority priority) {
-    final notification = NotificationModel(
-      id: '',
-      title: '',
-      message: '',
-      priority: priority,
-      status: NotificationStatus.sent,
-      createdAt: DateTime.now(),
-      metadata: {},
-      targetUsers: [],
-      isActive: true,
-    );
-
+  Widget _buildPriorityChip(NotificationModel notification) {
+    final c = notification.getPriorityColor();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: notification.getPriorityColor().withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: notification.getPriorityColor()),
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         notification.getPriorityText(),
         style: TextStyle(
-          color: notification.getPriorityColor(),
-          fontSize: 10,
+          color: c,
+          fontSize: 10.5,
           fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusChip(NotificationStatus status) {
-    final notification = NotificationModel(
-      id: '',
-      title: '',
-      message: '',
-      priority: NotificationPriority.medium,
-      status: status,
-      createdAt: DateTime.now(),
-      metadata: {},
-      targetUsers: [],
-      isActive: true,
-    );
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: notification.getStatusColor().withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: notification.getStatusColor()),
-      ),
-      child: Text(
-        notification.getStatusText(),
-        style: TextStyle(
-          color: notification.getStatusColor(),
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
+          fontFamily: AppTheme.persianFont,
         ),
       ),
     );
@@ -431,132 +338,107 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   IconData _getPriorityIcon(NotificationPriority priority) {
     switch (priority) {
       case NotificationPriority.low:
-        return Icons.info_outline;
+        return Icons.info_outline_rounded;
       case NotificationPriority.medium:
         return Icons.notifications_outlined;
       case NotificationPriority.high:
-        return Icons.priority_high;
+        return Icons.priority_high_rounded;
       case NotificationPriority.urgent:
-        return Icons.warning;
+        return Icons.warning_amber_rounded;
     }
   }
 
   void _showNotificationDetails(NotificationModel notification) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        clipBehavior: Clip.antiAlias,
         child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: const BoxConstraints(maxHeight: 600),
+          constraints: const BoxConstraints(maxHeight: 580),
+          color: AppTheme.surfaceCard(ctx),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Header
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppTheme.snappPrimary,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(12),
-                    topRight: Radius.circular(12),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [AppTheme.snappSecondary, AppTheme.snappPrimary],
                   ),
                 ),
                 child: Row(
                   children: [
                     const AppLogo(size: 24, useTransparent: true),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         notification.title,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
+                          fontFamily: AppTheme.persianFont,
                         ),
                       ),
                     ),
                     IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
                     ),
                   ],
                 ),
               ),
-              // Content
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (notification.imageUrl != null) ...[
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(12),
                           child: Image.network(
                             notification.imageUrl!,
                             width: double.infinity,
-                            height: 200,
+                            height: 190,
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                Container(
-                                  height: 200,
-                                  color: Colors.grey[300],
-                                  child: const Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.broken_image,
-                                        size: 48,
-                                        color: Colors.grey,
-                                      ),
-                                      SizedBox(height: 8),
-                                      Text('خطا در بارگذاری تصویر'),
-                                    ],
-                                  ),
-                                ),
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                       ],
                       Text(
                         notification.message,
-                        style: const TextStyle(fontSize: 16),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          height: 1.65,
+                          color: AppTheme.textPrimary(ctx),
+                          fontFamily: AppTheme.persianFont,
+                        ),
                       ),
                       const SizedBox(height: 16),
-                      Wrap(
-                        children: [
-                          _buildPriorityChip(notification.priority),
-                          const SizedBox(width: 8),
-                          _buildStatusChip(notification.status),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
                       Text(
-                        'تاریخ: ${_formatDate(notification.createdAt)}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        'تاریخ: ${PersianUtils.formatJalaliDateTime(notification.createdAt)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary(ctx),
+                          fontFamily: AppTheme.persianFont,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              // Footer
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: const BorderRadius.only(
-                    bottomLeft: Radius.circular(12),
-                    bottomRight: Radius.circular(12),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('متوجه شدم'),
                   ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('بستن'),
-                    ),
-                  ],
                 ),
               ),
             ],
@@ -564,15 +446,5 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         ),
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
   }
 }

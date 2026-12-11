@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_theme.dart';
+import '../../../../models/ticket_model.dart';
 import '../../../../utils/persian_utils.dart';
-import '../../../../features/auth/presentation/providers/auth_provider.dart';
-import '../../../../features/wallet/presentation/providers/wallet_provider.dart';
+import '../../../../widgets/vista_ui.dart';
+import '../../../admin/presentation/providers/admin_mode_provider.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../documents/presentation/screens/documents_screen.dart';
+import '../../../main/presentation/providers/main_scaffold_provider.dart';
 import '../../../service_requests/presentation/providers/my_tickets_provider.dart';
 import '../../../support/presentation/screens/feedback_screen.dart';
-import '../../../documents/presentation/screens/documents_screen.dart';
-import '../../../../models/ticket_model.dart';
-import '../../../main/presentation/providers/main_scaffold_provider.dart';
+import '../../../wallet/presentation/providers/wallet_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -21,19 +23,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _signOut() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         title: const Text('خروج از حساب'),
         content: const Text('آیا مطمئن هستید که می‌خواهید خارج شوید؟'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('خیر'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
+              backgroundColor: AppTheme.accentRose,
               foregroundColor: Colors.white,
             ),
             child: const Text('بله، خروج'),
@@ -51,17 +53,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Watch providers
     final user = ref.watch(currentUserProvider);
     final walletState = ref.watch(walletProvider);
     final ticketsAsync = ref.watch(myTicketsProvider);
+    final isAdmin = ref.read(adminModeProvider.notifier).isAdmin;
 
-    final phone = user?['phone_number'] ?? '';
+    final rawPhone = (user?['phone_number'] ?? '').toString();
+    final phoneDisplay = rawPhone.isEmpty
+        ? 'بدون شماره'
+        : PersianUtils.toPersianDigits(rawPhone);
     final name = user?['full_name'] as String? ?? 'کاربر';
 
-    // Calculate active tickets count
-    final activeTicketsCount =
-        ticketsAsync.value
+    final activeTicketsCount = ticketsAsync.value
             ?.where(
               (t) =>
                   t.status != TicketStatus.completed &&
@@ -74,41 +77,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       walletState.balance,
       withSuffix: false,
     );
+    final bottomPad = MediaQuery.of(context).padding.bottom + 104;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      // endDrawer: const HamburgerMenu(), // Removed to use MainScreen's drawer
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
           SliverAppBar(
-            expandedHeight: 350,
+            expandedHeight: 280,
             pinned: true,
             stretch: true,
-            backgroundColor: AppTheme.snappPrimary,
+            backgroundColor: AppTheme.snappSecondary,
             elevation: 0,
-            leading: const SizedBox(),
+            leading: const SizedBox.shrink(),
             actions: [
               Container(
-                margin: const EdgeInsets.only(left: 16),
+                margin: const EdgeInsets.only(left: 14),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
+                  color: Colors.white.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Builder(
-                  builder: (context) => IconButton(
-                    icon: const Icon(
-                      Icons.menu_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                    onPressed: () {
-                      ref
-                          .read(mainScaffoldKeyProvider)
-                          .currentState
-                          ?.openEndDrawer();
-                    },
+                child: IconButton(
+                  icon: const Icon(
+                    Icons.menu_rounded,
+                    color: Colors.white,
+                    size: 22,
                   ),
+                  onPressed: () => ref
+                      .read(mainScaffoldKeyProvider)
+                      .currentState
+                      ?.openEndDrawer(),
                 ),
               ),
             ],
@@ -116,9 +114,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               'پروفایل کاربری',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
-                fontFamily: 'Vazir',
+                fontFamily: AppTheme.persianFont,
               ),
             ),
             centerTitle: true,
@@ -127,262 +125,247 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 StretchMode.zoomBackground,
                 StretchMode.blurBackground,
               ],
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Gradient Background
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppTheme.snappPrimary,
-                          AppTheme.snappSecondary,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
+              background: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      AppTheme.deepForest,
+                      AppTheme.snappSecondary,
+                      AppTheme.snappPrimary,
+                    ],
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
                   ),
-
-                  // Profile Info
-                  Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const SizedBox(height: 40), // Offset for AppBar
-                        Stack(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.1),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 10),
-                                  ),
-                                ],
-                              ),
-                              child: CircleAvatar(
-                                radius: 60,
-                                backgroundColor: AppTheme.snappLightGray,
-                                child: Icon(
-                                  Icons.person_rounded,
-                                  size: 70,
-                                  color: AppTheme.snappPrimary.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              left: 0,
-                              child: InkWell(
-                                onTap: _showEditProfileDialog,
-                                child: Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.snappSecondary,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 3,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const CustomPaint(
+                      painter: VistaPatternPainter(color: Color(0x18FFFFFF)),
+                    ),
+                    SafeArea(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(height: 36),
+                          Stack(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.14),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 8),
                                     ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.1,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.edit_rounded,
-                                    color: Colors.white,
-                                    size: 18,
+                                  ],
+                                ),
+                                child: const CircleAvatar(
+                                  radius: 44,
+                                  backgroundColor: AppTheme.snappPrimaryLight,
+                                  child: Icon(
+                                    Icons.person_rounded,
+                                    size: 50,
+                                    color: AppTheme.snappSecondary,
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            fontFamily: 'Vazir',
-                            shadows: [
-                              Shadow(
-                                color: Colors.black12,
-                                offset: Offset(0, 2),
-                                blurRadius: 4,
+                              Positioned(
+                                bottom: 0,
+                                left: 0,
+                                child: InkWell(
+                                  onTap: _showEditProfileDialog,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.snappPrimary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.edit_rounded,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.1),
-                            ),
-                          ),
-                          child: Text(
-                            phone,
+                          const SizedBox(height: 12),
+                          Text(
+                            name,
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
                               color: Colors.white,
-                              fontFamily: 'Vazir',
-                              fontWeight: FontWeight.w500,
+                              fontFamily: AppTheme.persianFont,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Stats & Menu Items
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                // Stats Row
-                Row(
-                  children: [
-                    _buildStatCard(
-                      title: 'درخواست‌های فعال',
-                      value: '$activeTicketsCount',
-                      icon: Icons.confirmation_number_rounded,
-                      color: Colors.blue,
-                    ),
-                    const SizedBox(width: 16),
-                    _buildStatCard(
-                      title: 'کیف پول',
-                      value: formattedBalance,
-                      unit: 'تومان',
-                      icon: Icons.account_balance_wallet_rounded,
-                      color: Colors.orange,
-                      flex: 1.5,
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: Directionality(
+                              textDirection: rawPhone.isNotEmpty
+                                  ? TextDirection.ltr
+                                  : TextDirection.rtl,
+                              child: Text(
+                                phoneDisplay,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.white,
+                                  fontFamily: AppTheme.persianFont,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 32),
-
-                // Menu Items
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 18, 16, bottomPad),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                Row(
+                  children: [
+                    _buildStatCard(
+                      context,
+                      title: 'درخواست‌های فعال',
+                      value: PersianUtils.toPersianDigits('$activeTicketsCount'),
+                      icon: Icons.receipt_long_rounded,
+                      color: AppTheme.accentBlue,
+                      onTap: () =>
+                          ref.read(mainTabIndexProvider.notifier).state = 2,
+                    ),
+                    const SizedBox(width: 12),
+                    _buildStatCard(
+                      context,
+                      title: 'موجودی کیف پول',
+                      value: formattedBalance,
+                      unit: 'تومان',
+                      icon: Icons.account_balance_wallet_rounded,
+                      color: AppTheme.accentAmber,
+                      flex: 1.4,
+                      onTap: () => Navigator.pushNamed(context, '/billing'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                if (isAdmin) ...[
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.admin_panel_settings_rounded,
+                    accent: AppTheme.accentViolet,
+                    title: 'ورود به پنل مدیریت',
+                    subtitle: 'مدیریت کاربران، سفارش‌ها و امور مالی',
+                    onTap: () =>
+                        ref.read(adminModeProvider.notifier).switchToAdmin(),
+                  ),
+                ],
                 _buildMenuItem(
+                  context,
                   icon: Icons.person_outline_rounded,
+                  accent: AppTheme.snappPrimary,
                   title: 'ویرایش پروفایل',
-                  subtitle: 'تغییر نام و اطلاعات کاربری',
+                  subtitle: 'تغییر نام و کد ملی',
                   onTap: _showEditProfileDialog,
                 ),
                 _buildMenuItem(
+                  context,
                   icon: Icons.folder_special_rounded,
+                  accent: AppTheme.accentCyan,
                   title: 'کیف مدارک من (گاوصندوق)',
-                  subtitle: 'مدیریت مدارک و اسناد',
+                  subtitle: 'ذخیره امن کارت ملی و اسناد پرکاربرد',
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (context) => const DocumentsScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const DocumentsScreen()),
                   ),
                 ),
                 _buildMenuItem(
-                  icon: Icons.settings_rounded,
-                  title: 'تنظیمات',
-                  subtitle: 'امنیت، اعلان‌ها و زبان',
-                  onTap: _showSettingsDialog,
+                  context,
+                  icon: Icons.auto_awesome_rounded,
+                  accent: AppTheme.accentViolet,
+                  title: 'ابزارهای کاربردی ویژه',
+                  subtitle: 'تشخیص بانک از شماره کارت، اعتبارسنجی کد ملی و تاریخ',
+                  onTap: () =>
+                      Navigator.pushNamed(context, '/special-services'),
                 ),
                 _buildMenuItem(
-                  icon: Icons.feedback_rounded,
+                  context,
+                  icon: Icons.palette_outlined,
+                  accent: AppTheme.accentBlue,
+                  title: 'تنظیمات و ظاهر برنامه',
+                  subtitle: 'حالت شب، اندازه متن، انیمیشن‌ها',
+                  onTap: () => Navigator.pushNamed(context, '/settings'),
+                ),
+                _buildMenuItem(
+                  context,
+                  icon: Icons.support_agent_rounded,
+                  accent: AppTheme.snappPrimary,
+                  title: 'پشتیبانی آنلاین',
+                  subtitle: 'گفتگوی مستقیم با کارشناسان ویستانت',
+                  onTap: () => Navigator.pushNamed(context, '/support-chat'),
+                ),
+                _buildMenuItem(
+                  context,
+                  icon: Icons.feedback_outlined,
+                  accent: AppTheme.accentAmber,
                   title: 'بازخورد و پیشنهادات',
-                  subtitle: 'نظرات خود را با ما در میان بگذارید',
+                  subtitle: 'ارسال نظر برای بهبود ویستانت',
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (context) => const FeedbackScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const FeedbackScreen()),
                   ),
                 ),
-
-                // Divider
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Divider(color: Colors.grey.shade300),
-                ),
-
                 _buildMenuItem(
-                  icon: Icons.info_outline_rounded,
-                  title: 'درباره ویستانت',
-                  subtitle: 'نسخه 1.0.0',
-                  onTap: () {
-                    showAboutDialog(
-                      context: context,
-                      applicationName: 'ویستانت',
-                      applicationVersion: '1.0.0',
-                      applicationIcon: Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              AppTheme.snappPrimary,
-                              AppTheme.snappSecondary,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.layers,
-                          color: Colors.white,
-                          size: 30,
-                        ),
-                      ),
-                    );
-                  },
+                  context,
+                  icon: Icons.help_outline_rounded,
+                  accent: AppTheme.snappGray,
+                  title: 'راهنما و سوالات متداول',
+                  subtitle: 'پاسخ به پرسش‌های پرتکرار و اطلاعات تماس',
+                  onTap: () => Navigator.pushNamed(context, '/help'),
                 ),
-
-                const SizedBox(height: 24),
-
-                // Sign Out Button
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _signOut,
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('خروج از حساب کاربری'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.redAccent,
-                      side: BorderSide(
-                        color: Colors.redAccent.withValues(alpha: 0.5),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Vazir',
-                      ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _signOut,
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('خروج از حساب کاربری'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.accentRose,
+                    side: BorderSide(
+                      color: AppTheme.accentRose.withValues(alpha: 0.45),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: AppTheme.persianFont,
                     ),
                   ),
                 ),
@@ -396,10 +379,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   void _showEditProfileDialog() {
     final authState = ref.read(authProvider);
-    final nameController = TextEditingController(text: authState.fullName ?? '');
-    final nationalIdController = TextEditingController(
-      text: authState.nationalId ?? '',
-    );
+    final nameController =
+        TextEditingController(text: authState.fullName ?? '');
+    final nationalIdController =
+        TextEditingController(text: authState.nationalId ?? '');
     bool isLoading = false;
 
     showModalBottomSheet(
@@ -410,54 +393,59 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         builder: (ctx, setModalState) => Container(
           padding: EdgeInsets.fromLTRB(
             24,
-            24,
+            16,
             24,
             MediaQuery.of(ctx).viewInsets.bottom + 24,
           ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceCard(ctx),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderSubtle(ctx),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
                 'ویرایش پروفایل',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Vazir',
+                  fontFamily: AppTheme.persianFont,
                   color: AppTheme.snappPrimary,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               TextField(
                 controller: nameController,
                 textAlign: TextAlign.right,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'نام و نام خانوادگی',
-                  labelStyle: const TextStyle(fontFamily: 'Vazir'),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  prefixIcon: Icon(Icons.person_outline_rounded),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               TextField(
                 controller: nationalIdController,
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.right,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'کد ملی (۱۰ رقمی، اختیاری)',
-                  labelStyle: const TextStyle(fontFamily: 'Vazir'),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  prefixIcon: Icon(Icons.badge_outlined),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
               ElevatedButton(
                 onPressed: isLoading
                     ? null
@@ -479,7 +467,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('کد ملی باید ۱۰ رقم باشد'),
-                              backgroundColor: Colors.red,
+                              backgroundColor: AppTheme.errorColor,
                             ),
                           );
                           return;
@@ -499,7 +487,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('پروفایل با موفقیت بروز شد'),
-                                backgroundColor: Colors.green,
+                                backgroundColor: AppTheme.snappPrimary,
                               ),
                             );
                           } else {
@@ -508,7 +496,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(err),
-                                backgroundColor: Colors.red,
+                                backgroundColor: AppTheme.errorColor,
                               ),
                             );
                           }
@@ -518,14 +506,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           }
                         }
                       },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.snappPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
                 child: isLoading
                     ? const SizedBox(
                         height: 20,
@@ -535,14 +515,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           strokeWidth: 2,
                         ),
                       )
-                    : const Text(
-                        'ذخیره تغییرات',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Vazir',
-                        ),
-                      ),
+                    : const Text('ذخیره تغییرات'),
               ),
             ],
           ),
@@ -551,225 +524,133 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  void _showSettingsDialog() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'تنظیمات',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Vazir',
-                color: AppTheme.snappPrimary,
-              ),
-            ),
-            const SizedBox(height: 24),
-            _buildSettingsItem(
-              icon: Icons.notifications_active_rounded,
-              title: 'اعلان‌ها',
-              value: true,
-              onChanged: (val) {},
-            ),
-            _buildSettingsItem(
-              icon: Icons.fingerprint_rounded,
-              title: 'ورود با اثر انگشت',
-              value: false,
-              onChanged: (val) {},
-            ),
-            _buildSettingsItem(
-              icon: Icons.dark_mode_rounded,
-              title: 'حالت شب',
-              value: false,
-              onChanged: (val) {},
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsItem({
-    required IconData icon,
-    required String title,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: Colors.grey[700], size: 20),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontFamily: 'Vazir',
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const Spacer(),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeTrackColor: AppTheme.snappPrimary,
-            activeThumbColor: Colors.white,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard({
+  Widget _buildStatCard(
+    BuildContext context, {
     required String title,
     required String value,
     String? unit,
     required IconData icon,
     required Color color,
     double flex = 1,
+    VoidCallback? onTap,
   }) {
     return Expanded(
       flex: (flex * 10).toInt(),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 15,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: color, size: 20),
+      child: ScaleOnTap(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceCard(context),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.borderSubtle(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const Spacer(),
-                if (unit != null)
-                  Text(
-                    unit,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade500,
-                      fontFamily: 'Vazir',
+                child: Icon(icon, color: color, size: 18),
+              ),
+              const SizedBox(height: 10),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: value,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary(context),
+                        fontFamily: AppTheme.persianFont,
+                      ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Vazir',
+                    if (unit != null) ...[
+                      const TextSpan(text: ' '),
+                      TextSpan(
+                        text: unit,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textSecondary(context),
+                          fontFamily: AppTheme.persianFont,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey.shade600,
-                fontFamily: 'Vazir',
+              const SizedBox(height: 2),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppTheme.textSecondary(context),
+                  fontFamily: AppTheme.persianFont,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMenuItem({
+  Widget _buildMenuItem(
+    BuildContext context, {
     required IconData icon,
+    required Color accent,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return ScaleOnTap(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade100),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          color: AppTheme.surfaceCard(context),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.borderSubtle(context)),
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppTheme.snappPrimary.withValues(alpha: 0.1),
-                    AppTheme.snappPrimary.withValues(alpha: 0.05),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: AppTheme.snappPrimary, size: 24),
+              child: Icon(icon, color: accent, size: 22),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      fontFamily: 'Vazir',
+                      fontSize: 14,
+                      color: AppTheme.textPrimary(context),
+                      fontFamily: AppTheme.persianFont,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade500,
-                      fontFamily: 'Vazir',
+                      fontSize: 11.5,
+                      color: AppTheme.textSecondary(context),
+                      fontFamily: AppTheme.persianFont,
                     ),
                   ),
                 ],
@@ -777,7 +658,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             Icon(
               Icons.chevron_left_rounded,
-              color: Colors.grey.shade400,
+              color: AppTheme.textSecondary(context),
               size: 20,
             ),
           ],

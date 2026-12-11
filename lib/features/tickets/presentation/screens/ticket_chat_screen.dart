@@ -7,6 +7,7 @@ import '../../../../services/ticket_service.dart';
 import '../../../../utils/persian_utils.dart';
 import '../widgets/ticket_timeline_widget.dart';
 import '../../../../widgets/shimmer_loading.dart';
+import '../../../../widgets/vista_ui.dart';
 
 class TicketChatScreen extends StatefulWidget {
   final String ticketId;
@@ -246,45 +247,58 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
           _buildTicketInfoHeader(statusColor, statusText),
           Expanded(
             child: Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(22),
+                  topRight: Radius.circular(22),
                 ),
               ),
-              child: _isLoadingMessages
-                  ? ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: 6,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(height: 16),
-                      itemBuilder: (context, index) {
-                        final isMe = index % 2 == 0;
-                        return Align(
-                          alignment: isMe
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: ShimmerLoading.rectangular(
-                            height: 60,
-                            width: 200,
-                            shapeBorder: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.only(
-                                topLeft: const Radius.circular(16),
-                                topRight: const Radius.circular(16),
-                                bottomLeft: isMe
-                                    ? const Radius.circular(16)
-                                    : const Radius.circular(4),
-                                bottomRight: isMe
-                                    ? const Radius.circular(4)
-                                    : const Radius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: VistaPatternPainter(
+                        color: AppTheme.snappPrimary.withValues(alpha: 0.05),
+                        spacing: 38,
+                      ),
+                    ),
+                  ),
+                  _isLoadingMessages
+                      ? ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: 6,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 16),
+                          itemBuilder: (context, index) {
+                            final isMe = index % 2 == 0;
+                            return Align(
+                              alignment: isMe
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: ShimmerLoading.rectangular(
+                                height: 60,
+                                width: 200,
+                                shapeBorder: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: const Radius.circular(16),
+                                    topRight: const Radius.circular(16),
+                                    bottomLeft: isMe
+                                        ? const Radius.circular(16)
+                                        : const Radius.circular(4),
+                                    bottomRight: isMe
+                                        ? const Radius.circular(4)
+                                        : const Radius.circular(16),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        );
-                      },
-                    )
-                  : _buildMessagesList(),
+                            );
+                          },
+                        )
+                      : _buildMessagesList(),
+                ],
+              ),
             ),
           ),
           _buildMessageInput(),
@@ -302,16 +316,12 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
     final description = _ticket?.description ?? 'در حال بارگذاری جزئیات...';
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: AppTheme.surfaceCard(context),
+        border: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle(context)),
+        ),
       ),
       child: Row(
         children: [
@@ -426,17 +436,20 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
         ),
         decoration: BoxDecoration(
           color: message.isFromUser
-              ? AppTheme.snappPrimary.withValues(alpha: 0.1)
-              : Colors.grey[100],
+              ? AppTheme.snappPrimary
+              : AppTheme.surfaceCard(context),
+          border: message.isFromUser
+              ? null
+              : Border.all(color: AppTheme.borderSubtle(context)),
           borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
             bottomLeft: message.isFromUser
-                ? const Radius.circular(16)
+                ? const Radius.circular(18)
                 : const Radius.circular(4),
             bottomRight: message.isFromUser
                 ? const Radius.circular(4)
-                : const Radius.circular(16),
+                : const Radius.circular(18),
           ),
         ),
         child: Column(
@@ -445,13 +458,20 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
             Text(
               message.message,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: message.isFromUser ? AppTheme.snappDark : Colors.black87,
+                color: message.isFromUser
+                    ? Colors.white
+                    : AppTheme.textPrimary(context),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Text(
               PersianUtils.formatJalaliDateTime(message.timestamp),
-              style: TextStyle(fontSize: 10, color: Colors.grey[500]),
+              style: TextStyle(
+                fontSize: 10,
+                color: message.isFromUser
+                    ? Colors.white.withValues(alpha: 0.78)
+                    : AppTheme.textSecondary(context),
+              ),
             ),
           ],
         ),
@@ -461,16 +481,15 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
 
   Widget _buildMessageInput() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        10,
+        14,
+        MediaQuery.of(context).padding.bottom + 12,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
+        color: AppTheme.surfaceCard(context),
+        border: Border(top: BorderSide(color: AppTheme.borderSubtle(context))),
       ),
       child: Row(
         children: [
@@ -479,14 +498,10 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
               controller: _messageController,
               decoration: InputDecoration(
                 hintText: 'پیام خود را بنویسید...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
-                ),
                 filled: true,
-                fillColor: Colors.grey[100],
+                fillColor: AppTheme.surfaceSubtle(context),
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
+                  horizontal: 18,
                   vertical: 12,
                 ),
               ),

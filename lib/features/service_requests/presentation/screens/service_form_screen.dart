@@ -18,7 +18,9 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../wallet/presentation/providers/wallet_provider.dart';
 import '../providers/my_tickets_provider.dart';
 
+import '../../../../widgets/service_icon.dart';
 import '../../../../widgets/shimmer_loading.dart';
+import '../../../../widgets/vista_ui.dart';
 
 class ServiceFormScreen extends ConsumerStatefulWidget {
   final Service service;
@@ -115,11 +117,8 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
       appBar: AppBar(
         title: Text(widget.service.title),
-        backgroundColor: AppTheme.snappPrimary,
-        foregroundColor: Colors.white,
         centerTitle: true,
       ),
       body: _isLoading
@@ -133,7 +132,10 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
                     children: [
                       const ShimmerLoading.circular(size: 40),
                       Expanded(
-                        child: Container(height: 2, color: Colors.grey[200]),
+                        child: Container(
+                          height: 2,
+                          color: AppTheme.borderSubtle(context),
+                        ),
                       ),
                       const ShimmerLoading.circular(size: 40),
                     ],
@@ -178,30 +180,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
               children: [
                 _buildProgressBar(),
                 Expanded(
-                  child: Theme(
-                    data: Theme.of(context).copyWith(
-                      inputDecorationTheme: InputDecorationTheme(
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.grey[300]!),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.grey[300]!),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: AppTheme.snappPrimary,
-                            width: 2,
-                          ),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                      ),
-                    ),
-                    child: Form(key: _formKey, child: _buildCurrentStep()),
-                  ),
+                  child: Form(key: _formKey, child: _buildCurrentStep()),
                 ),
                 _buildBottomBar(),
               ],
@@ -211,8 +190,13 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
 
   Widget _buildProgressBar() {
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        border: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle(context)),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
       child: Row(
         children: [
           _buildStepIndicator(0, 'اطلاعات'),
@@ -239,8 +223,13 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            color: isActive ? AppTheme.snappPrimary : Colors.grey[200],
+            color: isActive
+                ? AppTheme.snappPrimary
+                : AppTheme.surfaceSubtle(context),
             shape: BoxShape.circle,
+            border: isActive
+                ? null
+                : Border.all(color: AppTheme.borderSubtle(context)),
             boxShadow: isCurrent
                 ? [
                     BoxShadow(
@@ -255,10 +244,11 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
             child: isActive
                 ? const Icon(Icons.check, color: Colors.white, size: 20)
                 : Text(
-                    '${step + 1}',
+                    PersianUtils.toPersianDigits('${step + 1}'),
                     style: TextStyle(
-                      color: Colors.grey[600],
+                      color: AppTheme.textSecondary(context),
                       fontWeight: FontWeight.bold,
+                      fontFamily: AppTheme.persianFont,
                     ),
                   ),
           ),
@@ -269,7 +259,10 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            color: isActive ? AppTheme.snappDark : Colors.grey,
+            color: isActive
+                ? AppTheme.textPrimary(context)
+                : AppTheme.textSecondary(context),
+            fontFamily: AppTheme.persianFont,
           ),
         ),
       ],
@@ -282,7 +275,7 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       child: Container(
         height: 2,
         margin: const EdgeInsets.only(bottom: 22, left: 4, right: 4),
-        color: isActive ? AppTheme.snappPrimary : Colors.grey[200],
+        color: isActive ? AppTheme.snappPrimary : AppTheme.borderSubtle(context),
       ),
     );
   }
@@ -323,22 +316,24 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
         widget.service.requiresBirthDate;
 
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       children: [
+        _buildServiceSummaryCard(),
+        const SizedBox(height: 18),
         Text(
           'اطلاعات درخواست',
           style: Theme.of(
             context,
           ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Text(
-          'لطفاً اطلاعات درخواست را تکمیل کنید',
+          'لطفاً اطلاعات مورد نیاز را با دقت وارد کنید',
           style: Theme.of(
             context,
-          ).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
+          ).textTheme.bodySmall,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 18),
 
         if (widget.service.requiresNationalId)
           Padding(
@@ -410,8 +405,9 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
                       : 'انتخاب تاریخ تولد',
                   style: TextStyle(
                     color: _formData['birth_date'] is DateTime
-                        ? Colors.black87
-                        : Colors.grey[500],
+                        ? AppTheme.textPrimary(context)
+                        : AppTheme.textSecondary(context),
+                    fontFamily: AppTheme.persianFont,
                   ),
                 ),
               ),
@@ -618,24 +614,135 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
     );
   }
 
+  Widget _buildServiceSummaryCard() {
+    final s = widget.service;
+    final hasCost = s.isPaidService && s.effectiveCost > 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.borderSubtle(context)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ServiceIcon(
+            imageUrl: s.imageUrl,
+            iconName: s.icon,
+            containerSize: 56,
+            size: 26,
+            borderRadius: 16,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    color: AppTheme.textPrimary(context),
+                    fontFamily: AppTheme.persianFont,
+                  ),
+                ),
+                if (s.description.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    s.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: AppTheme.textSecondary(context),
+                      fontFamily: AppTheme.persianFont,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _summaryPill(
+                      Icons.schedule_rounded,
+                      'زمان تقریبی: ${PersianUtils.toPersianDigits('${s.processingTimeDays}')} روز کاری',
+                      AppTheme.accentBlue,
+                    ),
+                    _summaryPill(
+                      Icons.payments_outlined,
+                      hasCost
+                          ? PersianUtils.formatToman(s.effectiveCost)
+                          : 'برآورد پس از بررسی',
+                      AppTheme.snappPrimary,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryPill(IconData icon, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: color,
+              fontFamily: AppTheme.persianFont,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildReviewCard(String label, String value) {
     if (value.isEmpty) return const SizedBox.shrink();
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[200]!),
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderSubtle(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: AppTheme.textSecondary(context),
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textPrimary(context),
+            ),
           ),
         ],
       ),
@@ -644,69 +751,94 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
 
   Widget _buildBottomBar() {
     final isLastStep = _currentStep == _totalSteps - 1;
+    final hasCost =
+        widget.service.isPaidService && widget.service.effectiveCost > 0;
 
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -4),
-          ),
-        ],
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        MediaQuery.of(context).padding.bottom + 14,
       ),
-      child: Row(
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        border: Border(top: BorderSide(color: AppTheme.borderSubtle(context))),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (_currentStep > 0)
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _prevStep,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+          if (hasCost)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.snappPrimary.withValues(alpha: 0.09),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.payments_rounded,
+                    size: 17,
+                    color: AppTheme.snappPrimary,
                   ),
-                  side: const BorderSide(color: Colors.grey),
-                ),
-                child: const Text(
-                  'مرحله قبل',
-                  style: TextStyle(color: Colors.grey),
-                ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'هزینه انجام خدمت:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: AppTheme.persianFont,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    PersianUtils.formatToman(widget.service.effectiveCost),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.snappPrimary,
+                      fontFamily: AppTheme.persianFont,
+                    ),
+                  ),
+                ],
               ),
             ),
-          if (_currentStep > 0) const SizedBox(width: 16),
-          Expanded(
-            flex: 2,
-            child: ElevatedButton(
-              onPressed: _isSubmitting ? null : _nextStep,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.snappPrimary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
-              ),
-              child: _isSubmitting
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : Text(
-                      isLastStep ? 'ثبت درخواست' : 'مرحله بعد',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+          Row(
+            children: [
+              if (_currentStep > 0) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _prevStep,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-            ),
+                    child: const Text('مرحله قبل'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: _isSubmitting ? null : _nextStep,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : Text(isLastStep ? 'ثبت نهایی درخواست' : 'مرحله بعد'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -965,9 +1097,9 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[200]!),
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.borderSubtle(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1028,35 +1160,48 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
               ),
             )
           else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickFile(field),
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('انتخاب فایل'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => _showDigitalSafePicker(field),
-                    icon: const Icon(Icons.folder_special),
-                    label: const Text('گاوصندوق'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.snappPrimary.withValues(
-                        alpha: 0.1,
+            VistaDashedBox(
+              color: AppTheme.snappPrimary.withValues(alpha: 0.45),
+              borderRadius: 14,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pickFile(field),
+                        icon: const Icon(Icons.upload_file_rounded, size: 19),
+                        label: const Text('انتخاب فایل'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
                       ),
-                      foregroundColor: AppTheme.snappPrimary,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _showDigitalSafePicker(field),
+                        icon: const Icon(Icons.folder_special_rounded, size: 19),
+                        label: const Text('گاوصندوق'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.snappPrimary.withValues(
+                            alpha: 0.14,
+                          ),
+                          foregroundColor: AppTheme.snappPrimary,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ],
 

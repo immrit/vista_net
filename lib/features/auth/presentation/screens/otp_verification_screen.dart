@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
-import '../../../../config/app_theme.dart';
 import '../../../../config/app_assets.dart';
+import '../../../../config/app_theme.dart';
+import '../../../../utils/persian_utils.dart';
+import '../../../../widgets/vista_ui.dart';
 import '../providers/auth_provider.dart';
 import 'registration_screen.dart';
 
@@ -22,6 +24,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   int _resendTimer = 60;
   bool _canResend = false;
   bool _isResending = false;
+  Timer? _timer;
 
   @override
   void initState() {
@@ -29,16 +32,12 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     _startResendTimer();
   }
 
-  Timer? _timer;
-
   @override
   void dispose() {
     _timer?.cancel();
     try {
       _otpController.dispose();
-    } catch (_) {
-      // Ignore if already disposed
-    }
+    } catch (_) {}
     super.dispose();
   }
 
@@ -53,7 +52,6 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
         timer.cancel();
         return;
       }
-
       setState(() {
         if (_resendTimer > 0) {
           _resendTimer--;
@@ -69,9 +67,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     if (!mounted) return;
     if (_otpController.text.length != 5) return;
 
-    final otpCode = _otpController.text; // Store before async
-    FocusScope.of(context).unfocus(); // Close keyboard before async operation
-
+    final otpCode = PersianUtils.toEnglishDigits(_otpController.text);
+    FocusScope.of(context).unfocus();
     ref.read(authProvider.notifier).clearError();
 
     final result = await ref
@@ -82,13 +79,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
     switch (result) {
       case 'success':
-        // User logged in successfully - main.dart will handle navigation
-        // Pop back to let the auth state listener redirect
-        if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
-        return; // Exit early to avoid any further processing
-
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
       case 'user_not_found':
-        // Navigate to registration screen
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -97,14 +90,13 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           ),
         );
         break;
-
       case 'error':
       default:
         final error = ref.read(authProvider).error;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error ?? 'کد تایید نامعتبر است'),
-            backgroundColor: Colors.red,
+            backgroundColor: AppTheme.errorColor,
           ),
         );
         break;
@@ -113,37 +105,31 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   Future<void> _resendCode() async {
     if (!_canResend) return;
-
-    setState(() {
-      _isResending = true;
-    });
+    setState(() => _isResending = true);
 
     final success = await ref
         .read(authProvider.notifier)
         .sendOtp(widget.phoneNumber);
 
-    if (mounted) {
-      setState(() {
-        _isResending = false;
-      });
+    if (!mounted) return;
+    setState(() => _isResending = false);
 
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('کد تایید مجدداً ارسال شد'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        _startResendTimer();
-      } else {
-        final error = ref.read(authProvider).error;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error ?? 'خطا در ارسال مجدد'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('کد تایید مجدداً ارسال شد'),
+          backgroundColor: AppTheme.snappPrimary,
+        ),
+      );
+      _startResendTimer();
+    } else {
+      final error = ref.read(authProvider).error;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error ?? 'خطا در ارسال مجدد'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
     }
   }
 
@@ -151,239 +137,271 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final isLoading = authState.isLoading;
+    final dark = AppTheme.isDark(context);
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black87),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'تایید شماره موبایل',
-          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
-        ),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // OTP Illustrator Image
-                Container(
-                  height: 150,
-                  width: 150,
-                  alignment: Alignment.center,
-                  child: Image.asset(
-                    AppAssets.otpIllustrator,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              AppTheme.snappPrimary,
-                              AppTheme.snappSecondary,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppTheme.snappPrimary.withValues(
-                                alpha: 0.3,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppTheme.deepForest,
+                    AppTheme.snappSecondary,
+                    AppTheme.snappPrimary,
+                  ],
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                ),
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(34),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  const Positioned.fill(
+                    child: CustomPaint(
+                      painter: VistaPatternPainter(color: Color(0x18FFFFFF)),
+                    ),
+                  ),
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
+                      child: Column(
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                color: Colors.white,
                               ),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
                             ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.message_rounded,
-                          size: 50,
-                          color: Colors.white,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 15),
-
-                const Text(
-                  'کد تایید',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.snappDark,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                if (authState.debugOtpCode != null &&
-                    authState.debugOtpCode!.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.shade50,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.amber.shade200),
-                    ),
-                    child: Text(
-                      'کد آزمایشی: ${authState.debugOtpCode}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.amber.shade900,
-                        fontWeight: FontWeight.bold,
+                          ),
+                          Container(
+                            width: 86,
+                            height: 86,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Image.asset(
+                              AppAssets.otpIllustrator,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.sms_rounded,
+                                size: 42,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'تایید شماره موبایل',
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                              fontFamily: AppTheme.persianFont,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 16),
+              ),
+            ),
 
-                Text(
-                  'کد 5 رقمی ارسال شده به شماره\n${widget.phoneNumber}\nرا وارد کنید',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: AppTheme.snappGray,
-                    height: 1.5,
-                  ),
-                  textAlign: TextAlign.center,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+              child: Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceCard(context),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppTheme.borderSubtle(context)),
                 ),
-                const SizedBox(height: 48),
-
-                // OTP Input
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: PinCodeTextField(
-                    appContext: context,
-                    length: 5,
-                    controller: _otpController,
-                    keyboardType: TextInputType.number,
-                    animationType: AnimationType.fade,
-                    pinTheme: PinTheme(
-                      shape: PinCodeFieldShape.box,
-                      borderRadius: BorderRadius.circular(16),
-                      fieldHeight: 65,
-                      fieldWidth: 55,
-                      activeFillColor: Colors.white,
-                      inactiveFillColor: AppTheme.snappLightGray,
-                      selectedFillColor: AppTheme.snappPrimary.withValues(
-                        alpha: 0.1,
-                      ),
-                      activeColor: AppTheme.snappPrimary,
-                      inactiveColor: AppTheme.snappGray,
-                      selectedColor: AppTheme.snappPrimary,
-                    ),
-                    enableActiveFill: true,
-                    textStyle: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    onCompleted: (value) {
-                      if (mounted && !isLoading && value.length == 5) {
-                        _verifyCode();
-                      }
-                    },
-                    onChanged: (value) {},
-                  ),
-                ),
-                const SizedBox(height: 32),
-
-                // Verify Button
-                ElevatedButton(
-                  onPressed: isLoading
-                      ? null
-                      : () {
-                          _verifyCode();
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.snappPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    elevation: 4,
-                    shadowColor: AppTheme.snappPrimary.withValues(alpha: 0.4),
-                  ),
-                  child: isLoading
-                      ? const SizedBox(
-                          height: 24,
-                          width: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
-                            ),
-                          ),
-                        )
-                      : const Text(
-                          'تایید و ادامه',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 32),
-
-                // Resend Code
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'کد را دریافت نکردید؟ ',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppTheme.snappGray,
+                      'کد ۵ رقمی ارسال‌شده به شماره زیر را وارد کنید:',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: AppTheme.textSecondary(context),
+                        fontFamily: AppTheme.persianFont,
                       ),
                     ),
-                    TextButton(
-                      onPressed: _canResend && !_isResending
-                          ? _resendCode
-                          : null,
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                    const SizedBox(height: 10),
+                    Center(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          PersianUtils.toPersianDigits(widget.phoneNumber),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.5,
+                            color: AppTheme.textPrimary(context),
+                            fontFamily: AppTheme.persianFont,
+                          ),
+                        ),
                       ),
-                      child: _isResending
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.edit_rounded, size: 15),
+                        label: const Text('تغییر شماره'),
+                        style: TextButton.styleFrom(
+                          backgroundColor:
+                              AppTheme.snappPrimary.withValues(alpha: 0.1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (authState.debugOtpCode != null &&
+                        authState.debugOtpCode!.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentAmber.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.accentAmber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          'کد آزمایشی: ${PersianUtils.toPersianDigits(authState.debugOtpCode!)}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AppTheme.accentAmber,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: AppTheme.persianFont,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: PinCodeTextField(
+                        appContext: context,
+                        length: 5,
+                        controller: _otpController,
+                        keyboardType: TextInputType.number,
+                        animationType: AnimationType.scale,
+                        pinTheme: PinTheme(
+                          shape: PinCodeFieldShape.box,
+                          borderRadius: BorderRadius.circular(14),
+                          fieldHeight: 58,
+                          fieldWidth: 50,
+                          activeFillColor: AppTheme.surfaceCard(context),
+                          inactiveFillColor: AppTheme.surfaceSubtle(context),
+                          selectedFillColor:
+                              AppTheme.snappPrimary.withValues(alpha: 0.12),
+                          activeColor: AppTheme.snappPrimary,
+                          inactiveColor: dark
+                              ? AppTheme.darkBorder
+                              : AppTheme.cardBorderLight,
+                          selectedColor: AppTheme.snappPrimary,
+                        ),
+                        enableActiveFill: true,
+                        textStyle: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary(context),
+                          fontFamily: AppTheme.persianFont,
+                        ),
+                        onCompleted: (value) {
+                          if (mounted && !isLoading && value.length == 5) {
+                            _verifyCode();
+                          }
+                        },
+                        onChanged: (_) {},
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton(
+                      onPressed: isLoading ? null : _verifyCode,
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                      child: isLoading
+                          ? const SizedBox(
+                              height: 22,
+                              width: 22,
                               child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.blue.shade300,
+                                strokeWidth: 2.5,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Colors.white,
+                                ),
                               ),
                             )
-                          : Text(
-                              _canResend
-                                  ? 'ارسال مجدد'
-                                  : 'ارسال مجدد ($_resendTimer)',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: _canResend
-                                    ? AppTheme.snappPrimary
-                                    : AppTheme.snappGray,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                          : const Text('تایید و ورود'),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'کد را دریافت نکردید؟',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.textSecondary(context),
+                            fontFamily: AppTheme.persianFont,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed:
+                              _canResend && !_isResending ? _resendCode : null,
+                          child: _isResending
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(
+                                  _canResend
+                                      ? 'ارسال مجدد'
+                                      : 'ارسال مجدد (${PersianUtils.toPersianDigits('$_resendTimer')})',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: _canResend
+                                        ? AppTheme.snappPrimary
+                                        : AppTheme.textSecondary(context),
+                                  ),
+                                ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

@@ -10,6 +10,7 @@ import 'features/main/presentation/screens/main_screen.dart';
 import 'features/admin/presentation/screens/admin_main_screen.dart';
 import 'features/admin/presentation/providers/admin_mode_provider.dart';
 
+import 'config/app_preferences_provider.dart';
 import 'config/app_theme.dart';
 import 'features/service_requests/presentation/screens/my_tickets_screen.dart';
 import 'features/support_chat/presentation/screens/support_chat_screen.dart';
@@ -38,9 +39,21 @@ class MyApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(appPreferencesProvider);
     return MaterialApp(
       title: 'ویستانت',
       theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: prefs.themeMode,
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(prefs.textScale),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,

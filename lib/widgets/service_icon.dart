@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import '../config/app_theme.dart';
+import 'shimmer_loading.dart';
 
 // Custom Cache Manager for 30 days persistence
 class CustomCacheManager {
@@ -10,7 +11,7 @@ class CustomCacheManager {
     Config(
       key,
       stalePeriod: const Duration(days: 30),
-      maxNrOfCacheObjects: 200,
+      maxNrOfCacheObjects: 250,
       repo: JsonCacheInfoRepository(databaseName: key),
       fileService: HttpFileService(),
     ),
@@ -26,51 +27,52 @@ class ServiceIcon extends StatelessWidget {
   final Color? backgroundColor;
   final bool usePadding;
   final bool isNew;
+  final double borderRadius;
 
   const ServiceIcon({
     super.key,
     required this.imageUrl,
     required this.iconName,
-    this.size = 80, // Standardized icon size
+    this.size = 32,
     this.iconColor,
     this.containerSize,
     this.backgroundColor,
     this.usePadding = true,
     this.isNew = false,
+    this.borderRadius = 20,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Default container style based on reference image
-    // Dark background, squircle shape
-    final effectiveContainerSize =
-        containerSize ?? 64.0; // Standardized container size
+    final effectiveContainerSize = containerSize ?? 68.0;
+    final dark = AppTheme.isDark(context);
+    final accent = iconColor ?? AppTheme.snappPrimary;
+    final bg = backgroundColor ??
+        (dark
+            ? AppTheme.darkSurfaceElevated
+            : accent.withValues(alpha: 0.08));
 
     return Stack(
+      clipBehavior: Clip.none,
       children: [
         Container(
           width: effectiveContainerSize,
           height: effectiveContainerSize,
-          clipBehavior: Clip.hardEdge,
-
+          clipBehavior: Clip.antiAlias,
           padding: usePadding
-              ? EdgeInsets.all(effectiveContainerSize * 0.05)
+              ? EdgeInsets.all(effectiveContainerSize * 0.1)
               : null,
           decoration: BoxDecoration(
-            color:
-                backgroundColor ??
-                Colors.white, // Light background for consistency
-            borderRadius: BorderRadius.circular(22), // Squircle-ish radius
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ],
-            border: Border.all(color: Colors.grey.shade200, width: 1),
+            color: bg,
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: Border.all(
+              color: dark
+                  ? AppTheme.darkBorder
+                  : accent.withValues(alpha: 0.14),
+              width: 1,
+            ),
           ),
-          child: Center(child: _buildContent()),
+          child: Center(child: _buildContent(effectiveContainerSize, accent)),
         ),
         if (isNew)
           Positioned(
@@ -79,23 +81,25 @@ class ServiceIcon extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.redAccent,
+                gradient: const LinearGradient(
+                  colors: [AppTheme.snappPrimary, AppTheme.accentCyan],
+                ),
                 borderRadius: BorderRadius.circular(8),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.redAccent.withValues(alpha: 0.4),
-                    blurRadius: 4,
+                    color: AppTheme.snappPrimary.withValues(alpha: 0.35),
+                    blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
                 ],
               ),
               child: const Text(
-                'جدید',
+                'تازه',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 10,
+                  fontSize: 9.5,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Vazir',
+                  fontFamily: AppTheme.persianFont,
                 ),
               ),
             ),
@@ -104,40 +108,39 @@ class ServiceIcon extends StatelessWidget {
     );
   }
 
-  Widget _buildContent() {
-    // If we have an image URL, try to load it - fill the entire container
+  Widget _buildContent(double effectiveContainerSize, Color accent) {
     if (imageUrl != null && imageUrl!.isNotEmpty) {
-      // For images, use the full container size (minus padding if applied)
-      final effectiveContainerSize = containerSize ?? 64.0;
       final imageSize = usePadding
-          ? effectiveContainerSize - (effectiveContainerSize * 0.05 * 2)
+          ? effectiveContainerSize - (effectiveContainerSize * 0.1 * 2)
           : effectiveContainerSize;
 
       return ClipRRect(
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular((borderRadius - 4).clamp(6, 20)),
         child: CachedNetworkImage(
           imageUrl: imageUrl!,
           cacheManager: CustomCacheManager.instance,
           width: imageSize,
           height: imageSize,
-          fit: BoxFit.contain, // Cover to fill the space
-          placeholder: (context, url) => Container(
+          fit: BoxFit.contain,
+          placeholder: (context, url) => ShimmerLoading.rectangular(
             width: imageSize,
             height: imageSize,
-            color: Colors.grey[100],
+            shapeBorder: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
-          errorWidget: (context, url, error) => _buildFallbackIcon(),
+          errorWidget: (context, url, error) => _buildFallbackIcon(accent),
         ),
       );
     }
 
-    return _buildFallbackIcon();
+    return _buildFallbackIcon(accent);
   }
 
-  Widget _buildFallbackIcon() {
+  Widget _buildFallbackIcon(Color accent) {
     return Icon(
       _getServiceIcon(iconName),
-      color: iconColor ?? AppTheme.snappPrimary,
+      color: accent,
       size: size,
     );
   }

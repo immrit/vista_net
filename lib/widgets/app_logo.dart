@@ -22,42 +22,50 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // If showTitle is true, we use the integrated Typography Logo
     if (showTitle) {
-      Widget typographyLogo = Image.asset(
-        AppAssets.logoTypography,
-        height: size,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) {
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.image_not_supported_rounded,
-                size: size,
-                color: Colors.grey,
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final effectiveColor =
+          color ?? (isDark ? Colors.white : const Color(0xFF111827));
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(11),
+              border: isDark
+                  ? null
+                  : Border.all(color: const Color(0xFFE2ECE7), width: 1),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                AppAssets.logoTransparent,
+                height: (size * 0.36).clamp(22.0, 36.0),
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) => Icon(
+                  Icons.hub_rounded,
+                  size: (size * 0.32).clamp(20.0, 30.0),
+                  color: const Color(0xFF00B16A),
+                ),
               ),
-              const SizedBox(width: 8),
-              const Text('VistaNet'),
-            ],
-          );
-        },
+            ),
+          ),
+          SizedBox(width: spacing * 0.85),
+          Text(
+            'VistaNet',
+            style: textStyle ??
+                TextStyle(
+                  fontSize: (size * 0.24).clamp(16.0, 24.0),
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                  color: effectiveColor,
+                ),
+          ),
+        ],
       );
-
-      // Apply BlendMode.multiply to hide white background
-      // This makes white pixels transparent when drawn over other colors
-      typographyLogo = ColorFiltered(
-        colorFilter: const ColorFilter.mode(Colors.white, BlendMode.multiply),
-        child: typographyLogo,
-      );
-
-      if (color != null) {
-        typographyLogo = ColorFiltered(
-          colorFilter: ColorFilter.mode(color!, BlendMode.srcIn),
-          child: typographyLogo,
-        );
-      }
-      return typographyLogo;
     }
 
     // Otherwise, show just the Icon

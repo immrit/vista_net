@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../config/app_theme.dart';
 import '../../../../config/app_assets.dart';
+import '../../../../config/app_theme.dart';
 import '../../../../utils/persian_utils.dart';
+import '../../../../widgets/vista_ui.dart';
 import '../providers/auth_provider.dart';
 import 'otp_verification_screen.dart';
 
@@ -30,7 +31,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return 'شماره موبایل را وارد کنید';
     }
     if (normalized.length != 11 || !normalized.startsWith('09')) {
-      return 'شماره موبایل معتبر نیست';
+      return 'شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد';
     }
     return null;
   }
@@ -46,9 +47,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .read(authProvider.notifier)
           .sendOtp(normalizedPhone);
 
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
 
       if (success) {
         Navigator.push(
@@ -63,7 +62,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error ?? 'خطا در ارسال کد'),
-            backgroundColor: Colors.red,
+            backgroundColor: AppTheme.errorColor,
           ),
         );
       }
@@ -76,191 +75,225 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = authState.isLoading;
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisAlignment: MainAxisAlignment.center,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            // Hero Top Banner
+            Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppTheme.deepForest,
+                    AppTheme.snappSecondary,
+                    AppTheme.snappPrimary,
+                  ],
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                ),
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(36),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
                 children: [
-                  // Mobile Illustrator Image
-                  Container(
-                    height: 180, // Increased height for better visibility
-                    width: 180,
-                    alignment: Alignment.center,
-                    child: Image.asset(
-                      AppAssets.loginMobile,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) {
-                        // Fallback to old icon if image missing
-                        return Container(
-                          width: 100,
-                          height: 100,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                AppTheme.snappPrimary,
-                                AppTheme.snappSecondary,
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.snappPrimary.withValues(
-                                  alpha: 0.3,
-                                ),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.phone_android_rounded,
-                            size: 60,
-                            color: Colors.white,
-                          ),
-                        );
-                      },
+                  const Positioned.fill(
+                    child: CustomPaint(
+                      painter: VistaPatternPainter(color: Color(0x18FFFFFF)),
                     ),
                   ),
-                  const SizedBox(height: 15),
-
-                  // Title
-                  const Text(
-                    'ویستانت',
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.snappDark,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-
-                  Text(
-                    'خوش آمدید',
-                    style: TextStyle(fontSize: 18, color: AppTheme.snappGray),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 48),
-
-                  // Phone Number Field
-                  TextFormField(
-                    controller: _phoneController,
-                    validator: _validatePhone,
-                    keyboardType: TextInputType.phone,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.center,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(11),
-                    ],
-                    style: const TextStyle(fontSize: 20, letterSpacing: 2),
-                    decoration: InputDecoration(
-                      labelText: 'شماره موبایل',
-                      hintText: '09123456789',
-                      hintStyle: TextStyle(
-                        color: AppTheme.snappGray,
-                        letterSpacing: 2,
-                      ),
-                      prefixIcon: Icon(
-                        Icons.phone_iphone,
-                        size: 24,
-                        color: AppTheme.snappPrimary,
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 20,
-                        horizontal: 16,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Submit Button
-                  ElevatedButton(
-                    onPressed: isLoading ? null : _submitForm,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.snappPrimary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 4,
-                      shadowColor: AppTheme.snappPrimary.withValues(alpha: 0.4),
-                    ),
-                    child: isLoading
-                        ? const SizedBox(
-                            height: 24,
-                            width: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.white,
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 112,
+                            height: 112,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.3),
+                                width: 1.5,
                               ),
                             ),
-                          )
-                        : const Text(
-                            'ادامه',
+                            child: Image.asset(
+                              AppAssets.loginMobile,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.phone_android_rounded,
+                                size: 52,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'ویستانت',
                             style: TextStyle(
-                              fontSize: 18,
+                              fontSize: 28,
                               fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                              fontFamily: AppTheme.persianFont,
                             ),
                           ),
-                  ),
-                  const SizedBox(height: 40),
-
-                  // Info Text
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppTheme.snappPrimary.withValues(alpha: 0.1),
-                          AppTheme.snappSecondary.withValues(alpha: 0.1),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppTheme.snappPrimary.withValues(alpha: 0.3),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.info_outline,
-                          color: AppTheme.snappPrimary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'شماره موبایل شما جهت ورود یا ثبت‌نام استفاده می‌شود',
+                          const SizedBox(height: 6),
+                          Text(
+                            'کافی‌نت هوشمند و همراه شما — سریع، امن، بدون صف',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13,
-                              color: AppTheme.snappDark,
-                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.88),
+                              fontFamily: AppTheme.persianFont,
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+
+            // Form Card
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceCard(context),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: AppTheme.borderSubtle(context),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'خوش آمدید 👋',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimary(context),
+                              fontFamily: AppTheme.persianFont,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'برای ورود یا ثبت‌نام، شماره موبایل خود را وارد کنید',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondary(context),
+                              fontFamily: AppTheme.persianFont,
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          Text(
+                            'شماره موبایل',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimary(context),
+                              fontFamily: AppTheme.persianFont,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: TextFormField(
+                              controller: _phoneController,
+                              validator: _validatePhone,
+                              keyboardType: TextInputType.phone,
+                              textAlign: TextAlign.center,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(11),
+                              ],
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 2,
+                                fontFamily: AppTheme.persianFont,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: '09123456789',
+                                prefixIcon: const Icon(
+                                  Icons.phone_iphone_rounded,
+                                  color: AppTheme.snappPrimary,
+                                ),
+                                filled: true,
+                                fillColor: AppTheme.surfaceSubtle(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          ElevatedButton(
+                            onPressed: isLoading ? null : _submitForm,
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            child: isLoading
+                                ? const SizedBox(
+                                    height: 22,
+                                    width: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : const Text('دریافت کد تایید'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.snappPrimary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppTheme.snappPrimary.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            color: AppTheme.snappPrimary,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'اطلاعات و مدارک شما به صورت امن ذخیره می‌شوند.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary(context),
+                                fontFamily: AppTheme.persianFont,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

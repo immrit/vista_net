@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../utils/persian_utils.dart';
+import '../../../../widgets/shimmer_loading.dart';
+import '../../../../widgets/vista_ui.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/wallet_provider.dart';
-import '../../../../features/auth/presentation/providers/auth_provider.dart';
 
 class BillingScreen extends ConsumerStatefulWidget {
   const BillingScreen({super.key});
@@ -55,12 +57,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     final walletState = ref.watch(walletProvider);
 
     return Scaffold(
-      backgroundColor: AppTheme.snappLightGray,
       appBar: AppBar(
         title: const Text('کیف پول و تراکنش‌ها'),
-        backgroundColor: AppTheme.snappPrimary,
-        foregroundColor: Colors.white,
-        centerTitle: true,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -70,77 +68,115 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         ],
       ),
       body: RefreshIndicator(
+        color: AppTheme.snappPrimary,
         onRefresh: _loadWalletData,
         child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
             Container(
-              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [AppTheme.snappPrimary, AppTheme.snappSecondary],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+                  colors: [
+                    AppTheme.deepForest,
+                    AppTheme.snappSecondary,
+                    AppTheme.snappPrimary,
+                  ],
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
                 ),
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: AppTheme.snappPrimary.withValues(alpha: 0.35),
+                    color: AppTheme.snappPrimary.withValues(alpha: 0.25),
                     blurRadius: 18,
                     offset: const Offset(0, 8),
                   ),
                 ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
                 children: [
-                  const Text(
-                    'موجودی فعلی کیف پول',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    PersianUtils.formatToman(walletState.balance),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
+                  const Positioned.fill(
+                    child: CustomPaint(
+                      painter: VistaPatternPainter(color: Color(0x16FFFFFF)),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.support_agent_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            'برای شارژ سریع کیف پول، با پشتیبانی گفتگو کنید یا از پنل کافینت اقدام نمایید.',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
+                        Text(
+                          'موجودی فعلی کیف پول',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 13,
+                            fontFamily: AppTheme.persianFont,
                           ),
                         ),
-                        TextButton(
-                          onPressed: () =>
-                              Navigator.pushNamed(context, '/support-chat'),
-                          style: TextButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: AppTheme.snappPrimary,
+                        const SizedBox(height: 8),
+                        Text(
+                          PersianUtils.formatToman(walletState.balance),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: AppTheme.persianFont,
                           ),
-                          child: const Text('پشتیبانی'),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.support_agent_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'برای شارژ سریع کیف پول با پشتیبانی گفتگو کنید.',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    height: 1.4,
+                                    fontFamily: AppTheme.persianFont,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  '/support-chat',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: AppTheme.snappSecondary,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    fontFamily: AppTheme.persianFont,
+                                  ),
+                                ),
+                                child: const Text('پشتیبانی'),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -149,53 +185,36 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            const Text(
-              'تاریخچه تراکنش‌ها',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            const VistaSectionHeader(
+              title: 'تاریخچه تراکنش‌ها',
+              icon: Icons.receipt_long_rounded,
+              accentColor: AppTheme.accentAmber,
             ),
             const SizedBox(height: 12),
             if (_isLoading)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_error != null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      Text(_error!, style: const TextStyle(color: Colors.red)),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        onPressed: _loadWalletData,
-                        child: const Text('تلاش مجدد'),
-                      ),
-                    ],
+              Column(
+                children: List.generate(
+                  3,
+                  (_) => const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: ShimmerLoading.rectangular(height: 76),
                   ),
                 ),
               )
+            else if (_error != null)
+              VistaEmptyState(
+                icon: Icons.error_outline_rounded,
+                title: 'خطا در دریافت تراکنش‌ها',
+                subtitle: _error!,
+                accentColor: AppTheme.errorColor,
+                actionLabel: 'تلاش مجدد',
+                onAction: _loadWalletData,
+              )
             else if (_transactions.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(32),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(
-                      Icons.receipt_long_rounded,
-                      size: 48,
-                      color: Colors.grey,
-                    ),
-                    SizedBox(height: 12),
-                    Text(
-                      'هنوز تراکنشی ثبت نشده است',
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  ],
-                ),
+              const VistaEmptyState(
+                icon: Icons.receipt_long_rounded,
+                title: 'هنوز تراکنشی ثبت نشده است',
+                subtitle: 'پس از شارژ یا پرداخت سفارش، جزئیات اینجا نمایش داده می‌شود.',
               )
             else
               ..._transactions.map(_buildTransactionTile),
@@ -211,39 +230,72 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     final amount = (tx['amount'] as num?)?.toDouble() ?? 0;
     final desc = (tx['description'] ?? '').toString();
     final createdAt = DateTime.tryParse((tx['created_at'] ?? '').toString());
-    final dateStr = createdAt != null
-        ? PersianUtils.formatJalaliDateTime(createdAt)
-        : '';
+    final dateStr =
+        createdAt != null ? PersianUtils.formatJalaliDateTime(createdAt) : '';
+    final color = isCredit ? AppTheme.snappPrimary : AppTheme.accentRose;
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: isCredit
-              ? Colors.green.withValues(alpha: 0.12)
-              : Colors.red.withValues(alpha: 0.12),
-          child: Icon(
-            isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
-            color: isCredit ? Colors.green : Colors.red,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderSubtle(context)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isCredit
+                  ? Icons.arrow_downward_rounded
+                  : Icons.arrow_upward_rounded,
+              color: color,
+              size: 18,
+            ),
           ),
-        ),
-        title: Text(
-          desc.isNotEmpty ? desc : (isCredit ? 'واریز / بازگشت وجه' : 'پرداخت'),
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-        ),
-        subtitle: Text(
-          dateStr,
-          style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-        ),
-        trailing: Text(
-          '${isCredit ? '+' : '-'} ${PersianUtils.formatToman(amount)}',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: isCredit ? Colors.green[700] : Colors.red[700],
-            fontSize: 13,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  desc.isNotEmpty
+                      ? desc
+                      : (isCredit ? 'واریز / بازگشت وجه' : 'پرداخت'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: AppTheme.textPrimary(context),
+                    fontFamily: AppTheme.persianFont,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  dateStr,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary(context),
+                    fontFamily: AppTheme.persianFont,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+          Text(
+            '${isCredit ? '+' : '-'} ${PersianUtils.formatToman(amount)}',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: color,
+              fontSize: 13,
+              fontFamily: AppTheme.persianFont,
+            ),
+          ),
+        ],
       ),
     );
   }

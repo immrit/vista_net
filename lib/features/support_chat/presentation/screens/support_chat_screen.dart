@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../services/chat_service.dart';
 import '../../../../utils/persian_utils.dart';
+import '../../../../widgets/vista_ui.dart';
 
 class SupportChatScreen extends StatefulWidget {
   const SupportChatScreen({super.key});
@@ -178,67 +179,82 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
           // Chat messages
           Expanded(
             child: Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(22),
+                  topRight: Radius.circular(22),
                 ),
               ),
-              child: Column(
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
                 children: [
-                  // Chat header
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(20),
-                        topRight: Radius.circular(20),
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: VistaPatternPainter(
+                        color: AppTheme.snappPrimary.withValues(alpha: 0.05),
+                        spacing: 38,
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: const BoxDecoration(
-                            color: Colors.green,
-                            shape: BoxShape.circle,
+                  ),
+                  Column(
+                    children: [
+                      // Chat header
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceCard(context),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: AppTheme.borderSubtle(context),
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'پشتیبانی آنلاین',
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(
-                                color: AppTheme.snappDark,
-                                fontWeight: FontWeight.w600,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: AppTheme.snappPrimary,
+                                shape: BoxShape.circle,
                               ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'پشتیبانی آنلاین',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const Spacer(),
+                            Text(
+                              'پاسخگویی سریع کارشناسان',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ),
-                        const Spacer(),
-                        Text(
-                          'معمولاً در چند دقیقه پاسخ می‌دهد',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: AppTheme.snappGray),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
 
-                  // Messages list
-                  Expanded(
-                    child: ListView.builder(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _messages.length + (_isTyping ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index == _messages.length && _isTyping) {
-                          return _buildTypingIndicator();
-                        }
-                        return _buildMessageBubble(_messages[index]);
-                      },
-                    ),
+                      // Messages list
+                      Expanded(
+                        child: ListView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _messages.length + (_isTyping ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index == _messages.length && _isTyping) {
+                              return _buildTypingIndicator();
+                            }
+                            return _buildMessageBubble(_messages[index]);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -286,7 +302,10 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
               decoration: BoxDecoration(
                 color: message.isUser
                     ? AppTheme.snappPrimary
-                    : Colors.grey.shade100,
+                    : AppTheme.surfaceCard(context),
+                border: message.isUser
+                    ? null
+                    : Border.all(color: AppTheme.borderSubtle(context)),
                 borderRadius: BorderRadius.circular(20).copyWith(
                   bottomLeft: message.isUser
                       ? const Radius.circular(20)
@@ -302,7 +321,9 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                   Text(
                     message.text,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: message.isUser ? Colors.white : AppTheme.snappDark,
+                      color: message.isUser
+                          ? Colors.white
+                          : AppTheme.textPrimary(context),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -310,8 +331,8 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                     _formatTime(message.timestamp),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: message.isUser
-                          ? Colors.white.withValues(alpha: 0.7)
-                          : AppTheme.snappGray,
+                          ? Colors.white.withValues(alpha: 0.78)
+                          : AppTheme.textSecondary(context),
                       fontSize: 10,
                     ),
                   ),
@@ -407,48 +428,40 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   Widget _buildMessageInput() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        10,
+        12,
+        MediaQuery.of(context).padding.bottom + 12,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
+        color: AppTheme.surfaceCard(context),
+        border: Border(top: BorderSide(color: AppTheme.borderSubtle(context))),
       ),
       child: Row(
         children: [
           IconButton(
-            icon: Icon(Icons.attach_file_rounded, color: AppTheme.snappGray),
-            onPressed: () {
-              _showAttachmentOptions();
-            },
+            icon: Icon(
+              Icons.attach_file_rounded,
+              color: AppTheme.textSecondary(context),
+            ),
+            onPressed: _showAttachmentOptions,
           ),
           Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppTheme.snappLightGray,
-                borderRadius: BorderRadius.circular(25),
-              ),
-              child: TextField(
-                controller: _messageController,
-                textDirection: TextDirection.rtl,
-                decoration: InputDecoration(
-                  hintText: 'پیام خود را بنویسید...',
-                  hintStyle: TextStyle(
-                    color: AppTheme.snappGray.withValues(alpha: 0.7),
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
+            child: TextField(
+              controller: _messageController,
+              textDirection: TextDirection.rtl,
+              decoration: InputDecoration(
+                hintText: 'پیام خود را بنویسید...',
+                filled: true,
+                fillColor: AppTheme.surfaceSubtle(context),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
                 ),
-                maxLines: null,
-                onSubmitted: (_) => _sendMessage(),
               ),
+              maxLines: null,
+              onSubmitted: (_) => _sendMessage(),
             ),
           ),
           const SizedBox(width: 8),

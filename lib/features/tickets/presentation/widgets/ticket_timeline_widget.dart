@@ -45,8 +45,13 @@ class TicketTimelineWidget extends StatelessWidget {
         : 'پایان یافته';
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-      color: Colors.white,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        border: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle(context)),
+        ),
+      ),
       child: Row(
         children: [
           _buildStep(context, 1, 'ثبت شده', currentStep >= 1, currentStep == 1, false),
