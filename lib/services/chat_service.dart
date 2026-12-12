@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'api_client.dart';
 
 class ChatService {
@@ -29,14 +30,21 @@ class ChatService {
   Future<void> sendTicketMessage(
     String ticketId,
     String message, {
+    String type = 'text',
+    String? mediaUrl,
     List<String>? attachments,
+    bool isAdmin = false,
   }) async {
+    final path = isAdmin
+        ? 'admin/tickets/$ticketId/messages'
+        : 'tickets/$ticketId/messages';
     try {
       await _api.post(
-        'tickets/$ticketId/messages',
+        path,
         body: {
           'message': message,
-          'type': 'text',
+          'type': type,
+          if (mediaUrl != null && mediaUrl.isNotEmpty) 'media_url': mediaUrl,
           'attachments': attachments ?? [],
         },
       );
@@ -54,6 +62,20 @@ class ChatService {
     }
   }
 
+  Future<String> uploadChatAttachment({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    required String folder,
+  }) {
+    return _api.presignAndUpload(
+      bytes: bytes,
+      fileName: fileName,
+      contentType: contentType,
+      folder: folder,
+    );
+  }
+
   Future<void> markSupportMessagesAsRead() async {
     try {
       await _api.post('support/messages/read');
@@ -69,6 +91,48 @@ class ChatService {
     } catch (_) {
       return 0;
     }
+  }
+
+  Future<List<Map<String, dynamic>>> getAdminSupportConversations() async {
+    try {
+      final res = await _api.get('admin/support/conversations');
+      return ((res['conversations'] as List?) ?? [])
+          .cast<Map<String, dynamic>>();
+    } catch (e) {
+      throw Exception('خطا در دریافت لیست گفتگوهای پشتیبانی: $e');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getAdminSupportMessages(
+    String userId,
+  ) async {
+    try {
+      final res = await _api.get('admin/support/conversations/$userId/messages');
+      return ((res['messages'] as List?) ?? []).cast<Map<String, dynamic>>();
+    } catch (e) {
+      throw Exception('خطا در دریافت پیام‌های کاربر: $e');
+    }
+  }
+
+  Future<void> replyAdminSupport(
+    String userId,
+    String message, {
+    List<String>? attachments,
+  }) async {
+    try {
+      await _api.post(
+        'admin/support/conversations/$userId/reply',
+        body: {'message': message, 'attachments': attachments ?? []},
+      );
+    } catch (e) {
+      throw Exception('خطا در ارسال پاسخ پشتیبانی: $e');
+    }
+  }
+
+  Future<void> markAdminSupportRead(String userId) async {
+    try {
+      await _api.post('admin/support/conversations/$userId/read');
+    } catch (_) {}
   }
 
   Future<void> submitFeedback({

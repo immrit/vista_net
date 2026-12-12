@@ -70,10 +70,12 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
       final title = (t['title'] ?? '').toString().toLowerCase();
       final phone = (t['profiles']?['phone_number'] ?? '').toString();
       final name = (t['profiles']?['full_name'] ?? '').toString().toLowerCase();
+      final code = (t['tracking_code'] ?? '').toString().toLowerCase();
       final id = (t['id'] ?? '').toString().toLowerCase();
       return title.contains(query) ||
           phone.contains(query) ||
           name.contains(query) ||
+          code.contains(query) ||
           id.contains(query);
     }).toList();
   }
@@ -135,7 +137,7 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA), // Light grey background
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('مدیریت تیکت‌ها'),
         centerTitle: true,
@@ -157,40 +159,45 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 5),
-                ),
-              ],
+              color: AppTheme.surfaceCard(context),
+              border: Border(
+                bottom: BorderSide(color: AppTheme.borderSubtle(context)),
+              ),
               borderRadius: const BorderRadius.vertical(
                 bottom: Radius.circular(20),
               ),
             ),
             child: Column(
               children: [
-                // Search Bar
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: TextField(
-                    onChanged: (value) => setState(() => _searchQuery = value),
-                    decoration: const InputDecoration(
-                      hintText: 'جستجو در تیکت‌ها...',
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      icon: Icon(Icons.search, color: Colors.grey),
+                TextField(
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  style: TextStyle(color: AppTheme.textPrimary(context)),
+                  decoration: InputDecoration(
+                    hintText: 'جستجو در تیکت‌ها...',
+                    filled: true,
+                    fillColor: AppTheme.surfaceSubtle(context),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: AppTheme.textSecondary(context),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: const BorderSide(
+                        color: AppTheme.snappPrimary,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                // Status Filter Chips
+                const SizedBox(height: 14),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -201,8 +208,11 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                         child: ChoiceChip(
                           label: Text(
                             option['label']!,
+                            overflow: TextOverflow.visible,
                             style: TextStyle(
-                              color: isSelected ? Colors.white : Colors.black87,
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.textPrimary(context),
                               fontWeight: isSelected
                                   ? FontWeight.bold
                                   : FontWeight.normal,
@@ -220,14 +230,14 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                             }
                           },
                           selectedColor: AppTheme.snappPrimary,
-                          backgroundColor: Colors.white,
+                          backgroundColor: AppTheme.surfaceSubtle(context),
                           side: BorderSide(
                             color: isSelected
                                 ? AppTheme.snappPrimary
-                                : Colors.grey.shade300,
+                                : AppTheme.borderSubtle(context),
                           ),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 10,
                             vertical: 8,
                           ),
                         ),
@@ -300,15 +310,9 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surfaceCard(context),
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: AppTheme.borderSubtle(context)),
       ),
       child: Material(
         color: Colors.transparent,
@@ -336,7 +340,7 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                         color: AppTheme.snappPrimary.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(
+                      child: const Icon(
                         Icons.confirmation_number_outlined,
                         color: AppTheme.snappPrimary,
                         size: 20,
@@ -351,16 +355,17 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                             ticket['service_title'] ?? 'خدمت نامشخص',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey.shade600,
+                              color: AppTheme.textSecondary(context),
                               fontFamily: 'Vazir',
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             ticket['title'] ?? 'بدون عنوان',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 15,
+                              color: AppTheme.textPrimary(context),
                               fontFamily: 'Vazir',
                             ),
                             maxLines: 1,
@@ -394,28 +399,32 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                   ],
                 ),
 
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(
+                    height: 1,
+                    color: AppTheme.borderSubtle(context),
+                  ),
                 ),
 
                 Row(
                   children: [
                     CircleAvatar(
                       radius: 12,
-                      backgroundColor: Colors.grey.shade200,
-                      child: const Icon(
+                      backgroundColor: AppTheme.surfaceSubtle(context),
+                      child: Icon(
                         Icons.person,
                         size: 14,
-                        color: Colors.grey,
+                        color: AppTheme.textSecondary(context),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       profile?['full_name'] ?? 'کاربر ناشناس',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
+                        color: AppTheme.textPrimary(context),
                         fontFamily: 'Vazir',
                       ),
                     ),
@@ -423,7 +432,7 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: AppTheme.surfaceSubtle(context),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -431,14 +440,14 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
                           Icon(
                             Icons.calendar_today,
                             size: 12,
-                            color: Colors.grey[600],
+                            color: AppTheme.textSecondary(context),
                           ),
                           const SizedBox(width: 4),
                           Text(
                             date,
                             style: TextStyle(
                               fontSize: 11,
-                              color: Colors.grey[600],
+                              color: AppTheme.textSecondary(context),
                               fontFamily: 'Vazir',
                             ),
                           ),

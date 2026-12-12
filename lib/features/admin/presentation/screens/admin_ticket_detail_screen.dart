@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_theme.dart';
 import '../../../../services/api_client.dart';
+import '../../../../services/chat_service.dart';
+import '../../../../utils/persian_utils.dart';
+import '../../../support_chat/data/models/ticket_message.dart';
+import '../../../support_chat/presentation/widgets/chat_widgets.dart';
 
 class AdminTicketDetailScreen extends ConsumerStatefulWidget {
   final String ticketId;
@@ -16,12 +20,18 @@ class AdminTicketDetailScreen extends ConsumerStatefulWidget {
 
 class _AdminTicketDetailScreenState
     extends ConsumerState<AdminTicketDetailScreen> {
+  final ChatService _chatService = ChatService();
+  final TextEditingController _messageController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+
   bool _loading = true;
+  String? _loadError;
   bool _sendingMessage = false;
+  bool _uploadingFile = false;
+  bool _isPolling = false;
   Map<String, dynamic>? _ticket;
-  List<Map<String, dynamic>> _messages = [];
-  final _messageController = TextEditingController();
-  final _scrollController = ScrollController();
+  List<TicketMessage> _messages = [];
+  String _lastFingerprint = '';
   Timer? _pollTimer;
 
   final List<Map<String, String>> _statusOptions = [
@@ -39,19 +49,25 @@ class _AdminTicketDetailScreenState
   void initState() {
     super.initState();
     _loadTicket();
-    _loadMessages();
-    _subscribeToMessages();
+    _loadMessages(initial: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _loadMessages(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
-    _pollTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _loadTicket() async {
+    setState(() {
+      _loading = _ticket == null;
+      _loadError = null;
+    });
     try {
       final res = await ApiClient().get('admin/tickets/${widget.ticketId}');
       final raw = res['ticket'] as Map<String, dynamic>;
@@ -65,85 +81,149 @@ class _AdminTicketDetailScreenState
             },
           };
           _loading = false;
+          _loadError = null;
         });
       }
     } catch (e) {
       debugPrint('Error loading ticket: $e');
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = 'خطا در بارگذاری تیکت: $e';
+        });
+      }
     }
   }
 
-  Future<void> _loadMessages() async {
+  Future<void> _loadMessages({
+    bool silent = false,
+    bool initial = false,
+    bool forceScroll = false,
+  }) async {
+    if (_isPolling) return;
+    _isPolling = true;
     try {
-      final res = await ApiClient().get('tickets/${widget.ticketId}/messages');
-      if (mounted) {
-        setState(() {
-          _messages = List<Map<String, dynamic>>.from(
-            (res['messages'] as List?) ?? [],
-          );
-        });
-        _scrollToBottom();
+      final raw = await _chatService.getTicketMessages(widget.ticketId);
+      if (!mounted) return;
+      final parsed = raw.map((m) => TicketMessage.fromJson(m)).toList();
+      final nextFingerprint = ChatScrollHelper.fingerprint(parsed);
+      final hasChanges = nextFingerprint != _lastFingerprint;
+      final shouldScroll =
+          forceScroll ||
+          initial ||
+          (hasChanges && ChatScrollHelper.isNearBottom(_scrollController));
+
+      if (hasChanges) {
+        _lastFingerprint = nextFingerprint;
+        setState(() => _messages = parsed);
+        if (shouldScroll) {
+          ChatScrollHelper.scrollToBottom(_scrollController, animated: !initial);
+        }
       }
     } catch (e) {
       debugPrint('Error loading messages: $e');
-    }
-  }
-
-  void _subscribeToMessages() {
-    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      _loadMessages();
-    });
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
+      if (!silent && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطا در دریافت پیام‌ها: $e')),
         );
       }
-    });
+    } finally {
+      _isPolling = false;
+    }
   }
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _sendingMessage) return;
+    if (text.isEmpty || _sendingMessage || _uploadingFile) return;
 
     setState(() => _sendingMessage = true);
-    _messageController.clear();
-
     try {
-      final api = ApiClient();
-      await api.post(
-        'admin/tickets/${widget.ticketId}/messages',
-        body: {'message': text, 'type': 'text'},
+      await _chatService.sendTicketMessage(
+        widget.ticketId,
+        text,
+        isAdmin: true,
       );
-      await api.patch(
-        'admin/tickets/${widget.ticketId}',
-        body: {'status': 'answered'},
-      );
-
-      if (mounted) {
-        setState(() {
-          _ticket?['status'] = 'answered';
-        });
-        await _loadMessages();
-      }
+      _messageController.clear();
+      await _markAnsweredIfNeeded();
+      await _loadMessages(silent: true, forceScroll: true);
     } catch (e) {
       debugPrint('Error sending message: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('خطا در ارسال پیام: $e'),
-            backgroundColor: Colors.red,
+            backgroundColor: AppTheme.errorColor,
           ),
         );
       }
     } finally {
       if (mounted) setState(() => _sendingMessage = false);
     }
+  }
+
+  Future<void> _sendAttachment(
+    Future<PickedChatFile?> Function(BuildContext) picker,
+  ) async {
+    if (_sendingMessage || _uploadingFile) return;
+    final picked = await picker(context);
+    if (picked == null || !mounted) return;
+
+    setState(() => _uploadingFile = true);
+    try {
+      final url = await _chatService.uploadChatAttachment(
+        bytes: picked.bytes,
+        fileName: picked.fileName,
+        contentType: picked.contentType,
+        folder: 'chat_attachments/${widget.ticketId}',
+      );
+      final caption = _messageController.text.trim();
+      await _chatService.sendTicketMessage(
+        widget.ticketId,
+        caption.isNotEmpty
+            ? caption
+            : (picked.isImage ? 'تصویر ارسال شد' : 'فایل: ${picked.fileName}'),
+        type: picked.isImage ? 'image' : 'file',
+        mediaUrl: url,
+        attachments: [url],
+        isAdmin: true,
+      );
+      if (caption.isNotEmpty) {
+        _messageController.clear();
+      }
+      await _markAnsweredIfNeeded();
+      await _loadMessages(silent: true, forceScroll: true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطا در ارسال پیوست: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingFile = false);
+    }
+  }
+
+  Future<void> _markAnsweredIfNeeded() async {
+    final current = (_ticket?['status'] ?? '').toString().toLowerCase();
+    if (current == 'completed' ||
+        current == 'done' ||
+        current == 'closed' ||
+        current == 'cancelled' ||
+        current == 'rejected') {
+      return;
+    }
+    try {
+      await ApiClient().patch(
+        'admin/tickets/${widget.ticketId}',
+        body: {'status': 'answered'},
+      );
+      if (mounted) {
+        setState(() => _ticket?['status'] = 'answered');
+      }
+    } catch (_) {}
   }
 
   Future<void> _updateStatus(String newStatus) async {
@@ -166,6 +246,14 @@ class _AdminTicketDetailScreenState
       }
     } catch (e) {
       debugPrint('Error updating status: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطا در تغییر وضعیت: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
     }
   }
 
@@ -223,6 +311,99 @@ class _AdminTicketDetailScreenState
     }
   }
 
+  void _showTicketExtraDetails() {
+    if (_ticket == null) return;
+    final dynamicFields = _ticket!['dynamic_fields'] is Map
+        ? Map<String, dynamic>.from(_ticket!['dynamic_fields'] as Map)
+        : <String, dynamic>{};
+    final trackingCode = _ticket!['tracking_code']?.toString();
+    final nationalId = _ticket!['national_id']?.toString();
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surfaceCard(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'اطلاعات تکمیلی تیکت',
+                style: Theme.of(
+                  ctx,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 14),
+              if (trackingCode != null && trackingCode.isNotEmpty)
+                _infoItem(
+                  ctx,
+                  'کد پیگیری',
+                  PersianUtils.toPersianDigits(trackingCode),
+                ),
+              if (nationalId != null && nationalId.isNotEmpty)
+                _infoItem(
+                  ctx,
+                  'کد ملی',
+                  PersianUtils.toPersianDigits(nationalId),
+                ),
+              if (_ticket!['created_at'] != null)
+                _infoItem(
+                  ctx,
+                  'زمان ثبت',
+                  PersianUtils.formatJalaliDateTime(
+                    DateTime.tryParse(_ticket!['created_at'].toString()) ??
+                        DateTime.now(),
+                  ),
+                ),
+              for (final entry in dynamicFields.entries)
+                _infoItem(ctx, entry.key, '${entry.value}'),
+              if (dynamicFields.isEmpty &&
+                  (trackingCode == null || trackingCode.isEmpty) &&
+                  (nationalId == null || nationalId.isEmpty))
+                Text(
+                  'اطلاعات اضافه‌ای ثبت نشده است.',
+                  style: TextStyle(color: AppTheme.textSecondary(ctx)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoItem(BuildContext context, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label: ',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppTheme.textSecondary(context),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary(context),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -235,25 +416,51 @@ class _AdminTicketDetailScreenState
     if (_ticket == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('جزئیات تیکت')),
-        body: const Center(child: Text('تیکت یافت نشد')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _loadError ?? 'تیکت یافت نشد',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppTheme.textPrimary(context)),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _loadTicket,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('تلاش مجدد'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 
     final profile = _ticket!['profiles'] as Map<String, dynamic>?;
-    final status = _ticket!['status'] ?? 'open';
+    final status = (_ticket!['status'] ?? 'open').toString();
+    final trackingCode = _ticket!['tracking_code']?.toString();
+    final phone = (profile?['phone_number'] ?? '-').toString();
 
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
-          _ticket!['title'] ?? 'تیکت',
+          (_ticket!['title'] ?? 'تیکت').toString(),
           overflow: TextOverflow.ellipsis,
         ),
         backgroundColor: AppTheme.snappPrimary,
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          // Status Dropdown
+          IconButton(
+            icon: const Icon(Icons.info_outline_rounded),
+            tooltip: 'اطلاعات تکمیلی',
+            onPressed: _showTicketExtraDetails,
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             onSelected: _updateStatus,
@@ -268,10 +475,14 @@ class _AdminTicketDetailScreenState
       ),
       body: Column(
         children: [
-          // Ticket Info Header
           Container(
-            color: Colors.white,
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceCard(context),
+              border: Border(
+                bottom: BorderSide(color: AppTheme.borderSubtle(context)),
+              ),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -281,46 +492,93 @@ class _AdminTicketDetailScreenState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _ticket!['service_title'] ?? 'سرویس',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
                           Row(
                             children: [
-                              Icon(
-                                Icons.person_outline,
-                                size: 16,
-                                color: Colors.grey[500],
+                              Flexible(
+                                child: Text(
+                                  (_ticket!['service_title'] ?? 'سرویس')
+                                      .toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary(context),
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 4),
-                              Text(profile?['full_name'] ?? 'کاربر ناشناس'),
-                              const SizedBox(width: 16),
-                              Icon(
-                                Icons.phone_outlined,
-                                size: 16,
-                                color: Colors.grey[500],
+                              if (trackingCode != null &&
+                                  trackingCode.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  '#${PersianUtils.toPersianDigits(trackingCode)}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.snappPrimary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 14,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.person_outline,
+                                    size: 16,
+                                    color: AppTheme.textSecondary(context),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    (profile?['full_name'] ?? 'کاربر ناشناس')
+                                        .toString(),
+                                    style: TextStyle(
+                                      color: AppTheme.textPrimary(context),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              Text(
-                                profile?['phone_number'] ?? '-',
-                                style: const TextStyle(fontFamily: 'monospace'),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.phone_outlined,
+                                    size: 16,
+                                    color: AppTheme.textSecondary(context),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: Text(
+                                      phone,
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        color: AppTheme.textPrimary(context),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: _getStatusColor(status).withValues(alpha: 0.1),
+                        color: _getStatusColor(status).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: _getStatusColor(status).withValues(alpha: 0.3),
@@ -331,7 +589,7 @@ class _AdminTicketDetailScreenState
                         style: TextStyle(
                           fontSize: 12,
                           color: _getStatusColor(status),
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -339,17 +597,15 @@ class _AdminTicketDetailScreenState
                 ),
                 if (_ticket!['description'] != null &&
                     _ticket!['description'].toString().isNotEmpty) ...[
-                  const Divider(height: 20),
+                  Divider(height: 18, color: AppTheme.borderSubtle(context)),
                   Text(
-                    _ticket!['description'],
-                    style: TextStyle(color: Colors.grey[700]),
+                    _ticket!['description'].toString(),
+                    style: TextStyle(color: AppTheme.textSecondary(context)),
                   ),
                 ],
               ],
             ),
           ),
-
-          // Messages List
           Expanded(
             child: _messages.isEmpty
                 ? Center(
@@ -359,19 +615,25 @@ class _AdminTicketDetailScreenState
                         Icon(
                           Icons.chat_bubble_outline,
                           size: 64,
-                          color: Colors.grey[400],
+                          color: AppTheme.textSecondary(
+                            context,
+                          ).withValues(alpha: 0.5),
                         ),
                         const SizedBox(height: 16),
                         Text(
                           'هنوز پیامی ارسال نشده',
-                          style: TextStyle(color: Colors.grey[600]),
+                          style: TextStyle(
+                            color: AppTheme.textSecondary(context),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           'اولین پیام را ارسال کنید!',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.grey[500],
+                            color: AppTheme.textSecondary(
+                              context,
+                            ).withValues(alpha: 0.75),
                           ),
                         ),
                       ],
@@ -383,128 +645,30 @@ class _AdminTicketDetailScreenState
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
                       final message = _messages[index];
-                      final isAdmin = message['is_from_user'] == false;
-                      return _buildMessageBubble(message, isAdmin);
+                      return ChatBubble(
+                        message: message,
+                        isMe: !message.isFromUser,
+                        timeText: PersianUtils.formatJalaliDateTime(
+                          message.createdAt,
+                        ),
+                      );
                     },
                   ),
           ),
-
-          // Message Input
-          Container(
-            color: Colors.white,
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 12,
-              bottom: 12 + MediaQuery.of(context).padding.bottom,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    decoration: InputDecoration(
-                      hintText: 'پیام خود را بنویسید...',
-                      filled: true,
-                      fillColor: Colors.grey[100],
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _sendMessage(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [AppTheme.snappPrimary, AppTheme.snappSecondary],
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: IconButton(
-                    icon: _sendingMessage
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.send, color: Colors.white),
-                    onPressed: _sendingMessage ? null : _sendMessage,
-                  ),
-                ),
-              ],
-            ),
+          ChatComposer(
+            controller: _messageController,
+            isSending: _sendingMessage,
+            isUploading: _uploadingFile,
+            onSend: _sendMessage,
+            onPickGallery: () =>
+                _sendAttachment(ChatAttachmentHelper.pickFromGallery),
+            onPickCamera: () =>
+                _sendAttachment(ChatAttachmentHelper.pickFromCamera),
+            onPickFile: () =>
+                _sendAttachment(ChatAttachmentHelper.pickDocumentOrFile),
           ),
         ],
       ),
     );
-  }
-
-  Widget _buildMessageBubble(Map<String, dynamic> message, bool isAdmin) {
-    return Align(
-      alignment: isAdmin ? Alignment.centerLeft : Alignment.centerRight,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.75,
-        ),
-        decoration: BoxDecoration(
-          color: isAdmin ? AppTheme.snappPrimary : Colors.white,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(isAdmin ? 4 : 16),
-            bottomRight: Radius.circular(isAdmin ? 16 : 4),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 5,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: isAdmin
-              ? CrossAxisAlignment.start
-              : CrossAxisAlignment.end,
-          children: [
-            Text(
-              message['message'] ?? '',
-              style: TextStyle(color: isAdmin ? Colors.white : Colors.black87),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _formatTime(message['created_at']),
-              style: TextStyle(
-                fontSize: 10,
-                color: isAdmin ? Colors.white70 : Colors.grey[500],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _formatTime(String? dateStr) {
-    if (dateStr == null) return '';
-    try {
-      final date = DateTime.parse(dateStr);
-      return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-    } catch (e) {
-      return '';
-    }
   }
 }

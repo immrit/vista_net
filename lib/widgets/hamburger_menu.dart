@@ -118,9 +118,6 @@ class _HamburgerMenuState extends ConsumerState<HamburgerMenu> {
                     icon: Icons.receipt_long_rounded,
                     title: 'پیگیری درخواست‌ها',
                     accent: AppTheme.accentBlue,
-                    badge: _unreadMessagesCount > 0
-                        ? PersianUtils.toPersianDigits('$_unreadMessagesCount')
-                        : null,
                     onTap: () => _selectTab(2),
                   ),
                   _buildMenuItem(
@@ -142,6 +139,9 @@ class _HamburgerMenuState extends ConsumerState<HamburgerMenu> {
                     icon: Icons.support_agent_rounded,
                     title: 'پشتیبانی آنلاین',
                     accent: AppTheme.snappPrimary,
+                    badge: _unreadMessagesCount > 0
+                        ? PersianUtils.toPersianDigits('$_unreadMessagesCount')
+                        : null,
                     onTap: () => _pushRoute('/support-chat'),
                   ),
                   _buildMenuItem(

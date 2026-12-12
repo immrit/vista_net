@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../models/ticket_model.dart';
+import '../utils/persian_utils.dart';
 
 class TicketDetailsDialog extends StatelessWidget {
   final TicketModel ticket;
@@ -38,7 +39,7 @@ class TicketDetailsDialog extends StatelessWidget {
   }
 
   String _formatDate(DateTime date) {
-    return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} - ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+    return PersianUtils.formatJalaliDateTime(date);
   }
 
   @override
@@ -72,12 +73,12 @@ class TicketDetailsDialog extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'جزئیات تیکت',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.snappDark,
+                            color: AppTheme.textPrimary(context),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -108,6 +109,7 @@ class TicketDetailsDialog extends StatelessWidget {
 
               // Service Title
               _buildInfoRow(
+                context,
                 icon: Icons.category,
                 label: 'نوع خدمت',
                 value: ticket.serviceTitle,
@@ -116,6 +118,7 @@ class TicketDetailsDialog extends StatelessWidget {
 
               // Title
               _buildInfoRow(
+                context,
                 icon: Icons.title,
                 label: 'عنوان',
                 value: ticket.title,
@@ -124,6 +127,7 @@ class TicketDetailsDialog extends StatelessWidget {
 
               // Description
               _buildInfoSection(
+                context,
                 icon: Icons.description,
                 label: 'توضیحات',
                 value: ticket.description,
@@ -132,6 +136,7 @@ class TicketDetailsDialog extends StatelessWidget {
 
               // Created At
               _buildInfoRow(
+                context,
                 icon: Icons.access_time,
                 label: 'تاریخ ثبت',
                 value: _formatDate(ticket.createdAt),
@@ -140,6 +145,7 @@ class TicketDetailsDialog extends StatelessWidget {
               if (ticket.updatedAt != null) ...[
                 const Divider(height: 24),
                 _buildInfoRow(
+                  context,
                   icon: Icons.update,
                   label: 'آخرین بروزرسانی',
                   value: _formatDate(ticket.updatedAt!),
@@ -149,6 +155,7 @@ class TicketDetailsDialog extends StatelessWidget {
               if (ticket.response != null && ticket.response!.isNotEmpty) ...[
                 const Divider(height: 24),
                 _buildInfoSection(
+                  context,
                   icon: Icons.message,
                   label: 'پاسخ',
                   value: ticket.response!,
@@ -181,7 +188,8 @@ class TicketDetailsDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoRow({
+  Widget _buildInfoRow(
+    BuildContext context, {
     required IconData icon,
     required String label,
     required String value,
@@ -197,15 +205,18 @@ class TicketDetailsDialog extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: TextStyle(fontSize: 12, color: AppTheme.snappGray),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondary(context),
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: AppTheme.snappDark,
+                  color: AppTheme.textPrimary(context),
                 ),
               ),
             ],
@@ -215,7 +226,8 @@ class TicketDetailsDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoSection({
+  Widget _buildInfoSection(
+    BuildContext context, {
     required IconData icon,
     required String label,
     required String value,
@@ -230,7 +242,10 @@ class TicketDetailsDialog extends StatelessWidget {
             const SizedBox(width: 12),
             Text(
               label,
-              style: TextStyle(fontSize: 12, color: AppTheme.snappGray),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSecondary(context),
+              ),
             ),
           ],
         ),
@@ -239,14 +254,16 @@ class TicketDetailsDialog extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: (valueColor ?? AppTheme.snappDark).withValues(alpha: 0.05),
+            color: (valueColor ?? AppTheme.textPrimary(context)).withValues(
+              alpha: 0.06,
+            ),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             value,
             style: TextStyle(
               fontSize: 14,
-              color: valueColor ?? AppTheme.snappDark,
+              color: valueColor ?? AppTheme.textPrimary(context),
               height: 1.5,
             ),
           ),

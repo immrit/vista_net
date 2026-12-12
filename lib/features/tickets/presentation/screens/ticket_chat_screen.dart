@@ -5,9 +5,11 @@ import '../../../../models/ticket_model.dart';
 import '../../../../services/chat_service.dart';
 import '../../../../services/ticket_service.dart';
 import '../../../../utils/persian_utils.dart';
-import '../widgets/ticket_timeline_widget.dart';
 import '../../../../widgets/shimmer_loading.dart';
 import '../../../../widgets/vista_ui.dart';
+import '../../../support_chat/data/models/ticket_message.dart';
+import '../../../support_chat/presentation/widgets/chat_widgets.dart';
+import '../widgets/ticket_timeline_widget.dart';
 
 class TicketChatScreen extends StatefulWidget {
   final String ticketId;
@@ -31,18 +33,22 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
 
   TicketModel? _ticket;
   List<TicketMessage> _messages = [];
+  String _lastFingerprint = '';
   bool _isLoadingMessages = true;
   bool _isLoadingTicket = true;
   bool _isSending = false;
+  bool _isUploading = false;
+  bool _isPolling = false;
   Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _loadTicketDetails();
-    _loadMessages();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _loadMessages();
+    _loadMessages(initial: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _loadMessages(silent: true);
+      _loadTicketDetails();
     });
   }
 
@@ -54,6 +60,11 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
     super.dispose();
   }
 
+  bool get _isChatClosed {
+    final s = (_ticket?.rawStatus ?? '').toLowerCase();
+    return s == 'cancelled' || s == 'rejected' || s == 'closed';
+  }
+
   Future<void> _loadTicketDetails() async {
     try {
       final ticket = await _ticketService.getTicketById(widget.ticketId);
@@ -63,86 +74,120 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
           _isLoadingTicket = false;
         });
       }
-    } catch (e) {
-      if (mounted) {
+    } catch (_) {
+      if (mounted && _isLoadingTicket) {
         setState(() => _isLoadingTicket = false);
       }
     }
   }
 
-  Future<void> _loadMessages() async {
+  Future<void> _loadMessages({
+    bool silent = false,
+    bool initial = false,
+    bool forceScroll = false,
+  }) async {
+    if (_isPolling) return;
+    _isPolling = true;
     try {
-      final messages = await _chatService.getTicketMessages(widget.ticketId);
-      if (mounted) {
+      final raw = await _chatService.getTicketMessages(widget.ticketId);
+      if (!mounted) return;
+
+      final parsed = raw.map((m) => TicketMessage.fromJson(m)).toList();
+      final nextFingerprint = ChatScrollHelper.fingerprint(parsed);
+      final hasChanges = nextFingerprint != _lastFingerprint;
+      final shouldScroll =
+          forceScroll ||
+          initial ||
+          (hasChanges && ChatScrollHelper.isNearBottom(_scrollController));
+
+      if (hasChanges || _isLoadingMessages) {
+        _lastFingerprint = nextFingerprint;
         setState(() {
-          _messages = messages
-              .map(
-                (m) => TicketMessage(
-                  id: m['id'].toString(),
-                  ticketId: m['ticket_id'].toString(),
-                  message: m['message'] ?? '',
-                  isFromUser: m['is_from_user'] ?? true,
-                  timestamp: DateTime.parse(m['created_at']),
-                  attachments: m['attachments'] != null
-                      ? List<String>.from(m['attachments'])
-                      : [],
-                ),
-              )
-              .toList();
+          _messages = parsed;
           _isLoadingMessages = false;
         });
-        _scrollToBottom();
+        if (shouldScroll) {
+          ChatScrollHelper.scrollToBottom(_scrollController, animated: !initial);
+        }
       }
     } catch (e) {
-      if (mounted) {
+      if (!mounted) return;
+      if (_isLoadingMessages) {
         setState(() => _isLoadingMessages = false);
       }
-    }
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطا در دریافت پیام‌ها: $e')),
         );
       }
-    });
+    } finally {
+      _isPolling = false;
+    }
   }
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _isSending) return;
+    if (text.isEmpty || _isSending || _isUploading || _isChatClosed) return;
 
     setState(() => _isSending = true);
-    _messageController.clear();
-
     try {
-      // Optimistic update
-      final tempMessage = TicketMessage(
-        id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
-        ticketId: widget.ticketId,
-        message: text,
-        isFromUser: true,
-        timestamp: DateTime.now(),
-      );
-      setState(() => _messages.add(tempMessage));
-      _scrollToBottom();
-
       await _chatService.sendTicketMessage(widget.ticketId, text);
-
-      // Refresh to get real ID and status
-      await _loadMessages();
+      _messageController.clear();
+      await _loadMessages(silent: true, forceScroll: true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('خطا در ارسال پیام: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطا در ارسال پیام: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
+    }
+  }
+
+  Future<void> _sendAttachment(
+    Future<PickedChatFile?> Function(BuildContext) picker,
+  ) async {
+    if (_isSending || _isUploading || _isChatClosed) return;
+    final picked = await picker(context);
+    if (picked == null || !mounted) return;
+
+    setState(() => _isUploading = true);
+    try {
+      final url = await _chatService.uploadChatAttachment(
+        bytes: picked.bytes,
+        fileName: picked.fileName,
+        contentType: picked.contentType,
+        folder: 'chat_attachments/${widget.ticketId}',
+      );
+      final caption = _messageController.text.trim();
+      await _chatService.sendTicketMessage(
+        widget.ticketId,
+        caption.isNotEmpty
+            ? caption
+            : (picked.isImage ? 'تصویر ارسال شد' : 'فایل: ${picked.fileName}'),
+        type: picked.isImage ? 'image' : 'file',
+        mediaUrl: url,
+        attachments: [url],
+      );
+      if (caption.isNotEmpty) {
+        _messageController.clear();
+      }
+      await _loadMessages(silent: true, forceScroll: true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطا در ارسال پیوست: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
     }
   }
 
@@ -196,14 +241,16 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
         ? _getStatusColor(_ticket!.status)
         : AppTheme.snappPrimary;
     final statusText = _ticket != null ? _ticket!.getStatusText() : '';
-    final code = _ticket?.displayCode ??
-        widget.ticketId.substring(
-          0,
-          widget.ticketId.length < 8 ? widget.ticketId.length : 8,
-        );
+    final code = PersianUtils.toPersianDigits(
+      _ticket?.displayCode ??
+          widget.ticketId.substring(
+            0,
+            widget.ticketId.length < 8 ? widget.ticketId.length : 8,
+          ),
+    );
 
     return Scaffold(
-      backgroundColor: AppTheme.snappLightGray,
+      backgroundColor: AppTheme.surfaceCard(context),
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +266,7 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
               Text(
                 statusText,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.white.withValues(alpha: 0.8),
+                  color: Colors.white.withValues(alpha: 0.85),
                 ),
               ),
           ],
@@ -235,15 +282,14 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
             ),
           IconButton(
             icon: const Icon(Icons.info_outline_rounded, color: Colors.white),
+            tooltip: 'جزئیات تیکت',
             onPressed: _showTicketInfo,
           ),
         ],
       ),
       body: Column(
         children: [
-          // Timeline Widget
           TicketTimelineWidget(currentStatus: statusName),
-
           _buildTicketInfoHeader(statusColor, statusText),
           Expanded(
             child: Container(
@@ -275,21 +321,17 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
                             final isMe = index % 2 == 0;
                             return Align(
                               alignment: isMe
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
+                                  ? AlignmentDirectional.centerStart
+                                  : AlignmentDirectional.centerEnd,
                               child: ShimmerLoading.rectangular(
                                 height: 60,
                                 width: 200,
                                 shapeBorder: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.only(
-                                    topLeft: const Radius.circular(16),
-                                    topRight: const Radius.circular(16),
-                                    bottomLeft: isMe
-                                        ? const Radius.circular(16)
-                                        : const Radius.circular(4),
-                                    bottomRight: isMe
-                                        ? const Radius.circular(4)
-                                        : const Radius.circular(16),
+                                  borderRadius: BorderRadiusDirectional.only(
+                                    topStart: const Radius.circular(16),
+                                    topEnd: const Radius.circular(16),
+                                    bottomStart: Radius.circular(isMe ? 4 : 16),
+                                    bottomEnd: Radius.circular(isMe ? 16 : 4),
                                   ),
                                 ),
                               ),
@@ -301,7 +343,20 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
               ),
             ),
           ),
-          _buildMessageInput(),
+          ChatComposer(
+            controller: _messageController,
+            isSending: _isSending,
+            isUploading: _isUploading,
+            enabled: !_isChatClosed,
+            disabledMessage: 'امکان ارسال پیام برای تیکت $statusText وجود ندارد',
+            onSend: _sendMessage,
+            onPickGallery: () =>
+                _sendAttachment(ChatAttachmentHelper.pickFromGallery),
+            onPickCamera: () =>
+                _sendAttachment(ChatAttachmentHelper.pickFromCamera),
+            onPickFile: () =>
+                _sendAttachment(ChatAttachmentHelper.pickDocumentOrFile),
+          ),
         ],
       ),
     );
@@ -353,9 +408,9 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
                 const SizedBox(height: 4),
                 Text(
                   description,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppTheme.snappGray),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppTheme.textSecondary(context),
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -391,20 +446,20 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
             Icon(
               Icons.chat_bubble_outline_rounded,
               size: 64,
-              color: AppTheme.snappGray.withValues(alpha: 0.5),
+              color: AppTheme.textSecondary(context).withValues(alpha: 0.5),
             ),
             const SizedBox(height: 16),
             Text(
               'هنوز پیامی ارسال نشده است',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: AppTheme.snappGray),
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: AppTheme.textSecondary(context),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               'اولین پیام خود را ارسال کنید',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTheme.snappGray.withValues(alpha: 0.7),
+                color: AppTheme.textSecondary(context).withValues(alpha: 0.7),
               ),
             ),
           ],
@@ -418,181 +473,122 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
       itemCount: _messages.length,
       itemBuilder: (context, index) {
         final message = _messages[index];
-        return _buildMessageBubble(message);
+        return ChatBubble(
+          message: message,
+          isMe: message.isFromUser,
+          timeText: PersianUtils.formatJalaliDateTime(message.createdAt),
+        );
       },
-    );
-  }
-
-  Widget _buildMessageBubble(TicketMessage message) {
-    return Align(
-      alignment: message.isFromUser
-          ? Alignment.centerRight
-          : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.75,
-        ),
-        decoration: BoxDecoration(
-          color: message.isFromUser
-              ? AppTheme.snappPrimary
-              : AppTheme.surfaceCard(context),
-          border: message.isFromUser
-              ? null
-              : Border.all(color: AppTheme.borderSubtle(context)),
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(18),
-            topRight: const Radius.circular(18),
-            bottomLeft: message.isFromUser
-                ? const Radius.circular(18)
-                : const Radius.circular(4),
-            bottomRight: message.isFromUser
-                ? const Radius.circular(4)
-                : const Radius.circular(18),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              message.message,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: message.isFromUser
-                    ? Colors.white
-                    : AppTheme.textPrimary(context),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              PersianUtils.formatJalaliDateTime(message.timestamp),
-              style: TextStyle(
-                fontSize: 10,
-                color: message.isFromUser
-                    ? Colors.white.withValues(alpha: 0.78)
-                    : AppTheme.textSecondary(context),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMessageInput() {
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        14,
-        10,
-        14,
-        MediaQuery.of(context).padding.bottom + 12,
-      ),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceCard(context),
-        border: Border(top: BorderSide(color: AppTheme.borderSubtle(context))),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _messageController,
-              decoration: InputDecoration(
-                hintText: 'پیام خود را بنویسید...',
-                filled: true,
-                fillColor: AppTheme.surfaceSubtle(context),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-              ),
-              onSubmitted: (_) => _sendMessage(),
-            ),
-          ),
-          const SizedBox(width: 12),
-          FloatingActionButton(
-            onPressed: _isSending ? null : _sendMessage,
-            backgroundColor: AppTheme.snappPrimary,
-            elevation: 0,
-            mini: true,
-            child: _isSending
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(Icons.send, color: Colors.white, size: 20),
-          ),
-        ],
-      ),
     );
   }
 
   void _showTicketInfo() {
     if (_ticket == null) return;
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.surfaceCard(context),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'جزئیات تیکت',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            _buildDetailRow(Icons.title, 'عنوان', _ticket!.title),
-            _buildDetailRow(Icons.description, 'توضیحات', _ticket!.description),
-            _buildDetailRow(Icons.category, 'سرویس', _ticket!.serviceTitle),
-            if (_ticket!.response != null && _ticket!.response!.isNotEmpty)
-              _buildDetailRow(Icons.reply, 'پاسخ کارشناس', _ticket!.response!),
-            _buildDetailRow(
-              Icons.calendar_today,
-              'تاریخ ثبت',
-              PersianUtils.formatJalaliDateTime(_ticket!.createdAt),
-            ),
-            const SizedBox(height: 24),
-          ],
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderSubtle(ctx),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                'جزئیات تیکت',
+                style: Theme.of(
+                  ctx,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              _buildDetailRow(ctx, Icons.title, 'عنوان', _ticket!.title),
+              _buildDetailRow(
+                ctx,
+                Icons.description,
+                'توضیحات',
+                _ticket!.description,
+              ),
+              _buildDetailRow(
+                ctx,
+                Icons.category,
+                'سرویس',
+                _ticket!.serviceTitle,
+              ),
+              if (_ticket!.response != null && _ticket!.response!.isNotEmpty)
+                _buildDetailRow(
+                  ctx,
+                  Icons.reply,
+                  'پاسخ کارشناس',
+                  _ticket!.response!,
+                ),
+              _buildDetailRow(
+                ctx,
+                Icons.calendar_today,
+                'تاریخ ثبت',
+                PersianUtils.formatJalaliDateTime(_ticket!.createdAt),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildDetailRow(IconData icon, String label, String value) {
+  Widget _buildDetailRow(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: Colors.grey[600]),
+          Icon(icon, size: 20, color: AppTheme.textSecondary(context)),
           const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              ),
-              const SizedBox(height: 2),
-              Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary(context),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.textPrimary(context),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // Helper methods for Status Colors/Icons using TicketStatus Enum
   Color _getStatusColor(TicketStatus status) {
     switch (status) {
       case TicketStatus.pending:
@@ -622,22 +618,4 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
         return Icons.error;
     }
   }
-}
-
-class TicketMessage {
-  final String id;
-  final String ticketId;
-  final String message;
-  final bool isFromUser;
-  final DateTime timestamp;
-  final List<String> attachments;
-
-  TicketMessage({
-    required this.id,
-    required this.ticketId,
-    required this.message,
-    required this.isFromUser,
-    required this.timestamp,
-    this.attachments = const [],
-  });
 }

@@ -55,7 +55,7 @@ class TicketTimelineWidget extends StatelessWidget {
       child: Row(
         children: [
           _buildStep(context, 1, 'ثبت شده', currentStep >= 1, currentStep == 1, false),
-          _buildConnector(currentStep >= 2, false),
+          _buildConnector(context, currentStep >= 2, false),
           _buildStep(
             context,
             2,
@@ -64,7 +64,7 @@ class TicketTimelineWidget extends StatelessWidget {
             currentStep == 2,
             false,
           ),
-          _buildConnector(currentStep >= 3, isCancelledOrRejected),
+          _buildConnector(context, currentStep >= 3, isCancelledOrRejected),
           _buildStep(
             context,
             3,
@@ -95,7 +95,7 @@ class TicketTimelineWidget extends StatelessWidget {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: isActive ? activeColor : Colors.grey[200],
+              color: isActive ? activeColor : AppTheme.surfaceSubtle(context),
               shape: BoxShape.circle,
               boxShadow: isCurrent
                   ? [
@@ -117,7 +117,7 @@ class TicketTimelineWidget extends StatelessWidget {
                   : Text(
                       '$step',
                       style: TextStyle(
-                        color: Colors.grey[500],
+                        color: AppTheme.textSecondary(context),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -130,8 +130,8 @@ class TicketTimelineWidget extends StatelessWidget {
               fontSize: 12,
               fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
               color: isActive
-                  ? (isError ? Colors.red : AppTheme.snappDark)
-                  : Colors.grey,
+                  ? (isError ? Colors.red : AppTheme.textPrimary(context))
+                  : AppTheme.textSecondary(context),
             ),
             textAlign: TextAlign.center,
           ),
@@ -140,13 +140,13 @@ class TicketTimelineWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildConnector(bool isActive, bool isError) {
+  Widget _buildConnector(BuildContext context, bool isActive, bool isError) {
     return Expanded(
       child: Container(
         height: 2,
         color: isActive
             ? (isError ? Colors.red.shade300 : AppTheme.snappPrimary)
-            : Colors.grey[200],
+            : AppTheme.borderSubtle(context),
         margin: const EdgeInsets.only(bottom: 20),
       ),
     );
